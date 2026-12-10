@@ -4,11 +4,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.iseroff.flowssh.data.ssh.AnsiTextParser
 import org.iseroff.flowssh.domain.model.InteractiveSshSession
@@ -20,8 +22,15 @@ data class TerminalUiState(
     val connectionState: TerminalConnectionState = TerminalConnectionState.DISCONNECTED,
     val errorMessage: String? = null,
     val renderedOutput: AnnotatedString = AnnotatedString(""),
-    val commandInput: String = ""
-)
+    val commandInput: String = "",
+    val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP
+) {
+    companion object {
+        const val DEFAULT_FONT_SIZE_SP = 11.5f
+        const val MIN_FONT_SIZE_SP = 8f
+        const val MAX_FONT_SIZE_SP = 18f
+    }
+}
 
 class TerminalViewModel(
     private val hostId: Long,
@@ -34,9 +43,16 @@ class TerminalViewModel(
 
     private val rawBuffer = StringBuilder()
     private var activeSession: InteractiveSshSession? = null
+    private var connectJob: Job? = null
     private var outputJob: Job? = null
     private var stateJob: Job? = null
     private var errorJob: Job? = null
+    private var disconnectBannerAppended: Boolean = false
+
+    private var ptyCols: Int = DEFAULT_PTY_COLS
+    private var ptyRows: Int = DEFAULT_PTY_ROWS
+    private var ptyWidthPx: Int = DEFAULT_PTY_COLS * 8
+    private var ptyHeightPx: Int = DEFAULT_PTY_ROWS * 16
 
     init {
         connect()
@@ -50,9 +66,9 @@ class TerminalViewModel(
             return
         }
 
-        disconnectInternal(keepBuffer = true)
+        disconnectInternal(keepBuffer = false, appendDisconnectBanner = false)
 
-        viewModelScope.launch {
+        connectJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     connectionState = TerminalConnectionState.CONNECTING,
@@ -75,13 +91,21 @@ class TerminalViewModel(
             val result = terminalRepository.openSession(
                 host = host,
                 credentials = credentials,
-                cols = 90,
-                rows = 28
+                cols = ptyCols,
+                rows = ptyRows,
+                widthPx = ptyWidthPx,
+                heightPx = ptyHeightPx
             )
 
             result.onSuccess { session ->
+                if (!isActive) {
+                    session.close()
+                    return@launch
+                }
+                disconnectBannerAppended = false
                 activeSession = session
                 observeSession(session)
+                session.resize(ptyCols, ptyRows, ptyWidthPx, ptyHeightPx)
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
@@ -93,24 +117,49 @@ class TerminalViewModel(
         }
     }
 
+    fun reconnect() {
+        disconnectInternal(keepBuffer = false, appendDisconnectBanner = false)
+        connect()
+    }
+
     private fun observeSession(session: InteractiveSshSession) {
-        stateJob = viewModelScope.launch {
-            session.connectionState.collect { state ->
-                _uiState.update { it.copy(connectionState = state) }
+        outputJob?.cancel()
+        stateJob?.cancel()
+        errorJob?.cancel()
+
+        outputJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            session.outputFlow.collect { chunk ->
+                appendChunk(chunk)
             }
         }
 
-        errorJob = viewModelScope.launch {
-            session.lastError.collect { err ->
-                if (err != null) {
-                    _uiState.update { it.copy(errorMessage = err) }
+        stateJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            session.connectionState.collect { state ->
+                if (state == TerminalConnectionState.DISCONNECTED ||
+                    state == TerminalConnectionState.ERROR
+                ) {
+                    appendDisconnectSeparator()
+                    activeSession = null
+                    val parsed = AnsiTextParser.parse(rawBuffer.toString())
+                    _uiState.update {
+                        it.copy(
+                            connectionState = state,
+                            renderedOutput = parsed,
+                            commandInput = "",
+                            errorMessage = it.errorMessage ?: session.lastError.value
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(connectionState = state) }
                 }
             }
         }
 
-        outputJob = viewModelScope.launch {
-            session.outputFlow.collect { chunk ->
-                appendChunk(chunk)
+        errorJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            session.lastError.collect { err ->
+                if (err != null) {
+                    _uiState.update { it.copy(errorMessage = err) }
+                }
             }
         }
     }
@@ -131,17 +180,61 @@ class TerminalViewModel(
         _uiState.update { it.copy(renderedOutput = parsed) }
     }
 
+    private fun appendDisconnectSeparator() {
+        if (disconnectBannerAppended) return
+        disconnectBannerAppended = true
+        if (rawBuffer.isNotEmpty() && rawBuffer.last() != '\n') {
+            rawBuffer.append('\n')
+        }
+        rawBuffer.append(DISCONNECT_SEPARATOR)
+    }
+
     fun updateCommandInput(value: String) {
+        if (_uiState.value.connectionState != TerminalConnectionState.CONNECTED) return
         _uiState.update { it.copy(commandInput = value) }
     }
 
     fun appendSymbolToInput(symbol: String) {
+        if (_uiState.value.connectionState != TerminalConnectionState.CONNECTED) return
         _uiState.update { it.copy(commandInput = it.commandInput + symbol) }
     }
 
+    fun decreaseFontSize() {
+        _uiState.update { state ->
+            val next = (state.fontSizeSp - 1f).coerceAtLeast(TerminalUiState.MIN_FONT_SIZE_SP)
+            state.copy(fontSizeSp = next)
+        }
+    }
+
+    fun increaseFontSize() {
+        _uiState.update { state ->
+            val next = (state.fontSizeSp + 1f).coerceAtMost(TerminalUiState.MAX_FONT_SIZE_SP)
+            state.copy(fontSizeSp = next)
+        }
+    }
+
+    fun onViewportResized(
+        widthPx: Int,
+        heightPx: Int,
+        charWidthPx: Float,
+        lineHeightPx: Float
+    ) {
+        if (widthPx <= 0 || heightPx <= 0 || charWidthPx <= 0f || lineHeightPx <= 0f) return
+        val newCols = maxOf(DEFAULT_PTY_COLS, (widthPx / charWidthPx).toInt())
+        val newRows = maxOf(24, (heightPx / lineHeightPx).toInt())
+        ptyWidthPx = widthPx
+        ptyHeightPx = heightPx
+        if (newCols != ptyCols || newRows != ptyRows) {
+            ptyCols = newCols
+            ptyRows = newRows
+            activeSession?.resize(newCols, newRows, widthPx, heightPx)
+        }
+    }
+
     fun submitCommand() {
-        val text = _uiState.value.commandInput
+        if (_uiState.value.connectionState != TerminalConnectionState.CONNECTED) return
         val session = activeSession ?: return
+        val text = _uiState.value.commandInput
         _uiState.update { it.copy(commandInput = "") }
         viewModelScope.launch {
             session.sendText("$text\r")
@@ -149,6 +242,7 @@ class TerminalViewModel(
     }
 
     fun sendTab() {
+        if (_uiState.value.connectionState != TerminalConnectionState.CONNECTED) return
         val session = activeSession ?: return
         val current = _uiState.value.commandInput
         _uiState.update { it.copy(commandInput = "") }
@@ -158,6 +252,7 @@ class TerminalViewModel(
     }
 
     fun sendControlSequence(sequence: String) {
+        if (_uiState.value.connectionState != TerminalConnectionState.CONNECTED) return
         val session = activeSession ?: return
         viewModelScope.launch {
             session.sendText(sequence)
@@ -166,14 +261,20 @@ class TerminalViewModel(
 
     fun clearTerminal() {
         rawBuffer.clear()
+        disconnectBannerAppended = false
         _uiState.update { it.copy(renderedOutput = AnnotatedString("")) }
     }
 
     fun disconnect() {
-        disconnectInternal(keepBuffer = true)
+        disconnectInternal(keepBuffer = true, appendDisconnectBanner = true)
     }
 
-    private fun disconnectInternal(keepBuffer: Boolean) {
+    private fun disconnectInternal(
+        keepBuffer: Boolean,
+        appendDisconnectBanner: Boolean
+    ) {
+        connectJob?.cancel()
+        connectJob = null
         outputJob?.cancel()
         stateJob?.cancel()
         errorJob?.cancel()
@@ -182,19 +283,32 @@ class TerminalViewModel(
         errorJob = null
         activeSession?.close()
         activeSession = null
+
         if (!keepBuffer) {
             rawBuffer.clear()
+            disconnectBannerAppended = false
+        } else if (appendDisconnectBanner) {
+            appendDisconnectSeparator()
         }
+
+        val updatedOutput = if (keepBuffer) {
+            AnsiTextParser.parse(rawBuffer.toString())
+        } else {
+            AnnotatedString("")
+        }
+
         _uiState.update {
             it.copy(
                 connectionState = TerminalConnectionState.DISCONNECTED,
-                renderedOutput = if (keepBuffer) it.renderedOutput else AnnotatedString("")
+                renderedOutput = updatedOutput,
+                commandInput = "",
+                errorMessage = if (keepBuffer) it.errorMessage else null
             )
         }
     }
 
     override fun onCleared() {
-        disconnectInternal(keepBuffer = false)
+        disconnectInternal(keepBuffer = false, appendDisconnectBanner = false)
         super.onCleared()
     }
 
@@ -215,5 +329,8 @@ class TerminalViewModel(
 
     companion object {
         private const val MAX_BUFFER_CHARS = 64_000
+        private const val DEFAULT_PTY_COLS = 100
+        private const val DEFAULT_PTY_ROWS = 30
+        private const val DISCONNECT_SEPARATOR = "\u001B[90m\n--- Сессия отключена ---\n\u001B[0m"
     }
 }

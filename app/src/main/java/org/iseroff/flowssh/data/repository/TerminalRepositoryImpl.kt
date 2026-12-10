@@ -14,13 +14,17 @@ class TerminalRepositoryImpl(
         host: HostProfile,
         credentials: HostCredentials,
         cols: Int,
-        rows: Int
+        rows: Int,
+        widthPx: Int,
+        heightPx: Int
     ): Result<InteractiveSshSession> = runCatching {
         sshClient.openShell(
             host = host,
             credentials = credentials,
             cols = cols,
-            rows = rows
+            rows = rows,
+            widthPx = widthPx,
+            heightPx = heightPx
         )
     }
 }

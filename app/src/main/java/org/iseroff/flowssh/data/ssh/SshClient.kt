@@ -22,7 +22,9 @@ interface SshClient {
     suspend fun openShell(
         host: HostProfile,
         credentials: HostCredentials,
-        cols: Int = 80,
-        rows: Int = 24
+        cols: Int = 100,
+        rows: Int = 30,
+        widthPx: Int = cols * 8,
+        heightPx: Int = rows * 16
     ): InteractiveSshSession
 }

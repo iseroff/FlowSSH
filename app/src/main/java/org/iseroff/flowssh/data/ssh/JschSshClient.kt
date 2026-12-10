@@ -29,6 +29,7 @@ import org.iseroff.flowssh.domain.model.TerminalConnectionState
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -91,17 +92,51 @@ class JschSshClient : SshClient {
         host: HostProfile,
         credentials: HostCredentials,
         cols: Int,
-        rows: Int
+        rows: Int,
+        widthPx: Int,
+        heightPx: Int
     ): InteractiveSshSession = withContext(Dispatchers.IO) {
+        var session: Session? = null
+        var channel: ChannelShell? = null
         try {
-            val session = createAndConnectSession(host, credentials)
-            val channel = (session.openChannel("shell") as ChannelShell).apply {
+            val effectiveCols = cols.coerceAtLeast(20)
+            val effectiveRows = rows.coerceAtLeast(10)
+            val effectiveWidthPx = widthPx.coerceAtLeast(effectiveCols * 8)
+            val effectiveHeightPx = heightPx.coerceAtLeast(effectiveRows * 16)
+
+            session = createAndConnectSession(host, credentials)
+            channel = (session.openChannel("shell") as ChannelShell).apply {
                 setPty(true)
-                setPtyType("xterm-256color", cols.coerceAtLeast(20), rows.coerceAtLeast(10), 0, 0)
+                setPtyType(
+                    "xterm-256color",
+                    effectiveCols,
+                    effectiveRows,
+                    effectiveWidthPx,
+                    effectiveHeightPx
+                )
+                setPtySize(effectiveCols, effectiveRows, effectiveWidthPx, effectiveHeightPx)
             }
+            // Attach streams BEFORE channel.connect() so no initial prompt bytes are missed
+            val inputStream = channel.inputStream
+            val outputStream = channel.outputStream
             channel.connect(CONNECT_TIMEOUT_MS)
-            JschInteractiveSession(session = session, channel = channel)
+            runCatching {
+                channel.setPtySize(
+                    effectiveCols,
+                    effectiveRows,
+                    effectiveWidthPx,
+                    effectiveHeightPx
+                )
+            }
+            JschInteractiveSession(
+                session = session,
+                channel = channel,
+                inputStream = inputStream,
+                outputStream = outputStream
+            )
         } catch (e: Exception) {
+            runCatching { channel?.disconnect() }
+            runCatching { session?.disconnect() }
             throw mapSshException(e, host)
         }
     }
@@ -202,11 +237,16 @@ class JschSshClient : SshClient {
 
     private class JschInteractiveSession(
         private val session: Session,
-        private val channel: ChannelShell
+        private val channel: ChannelShell,
+        private val inputStream: InputStream,
+        private val outputStream: OutputStream
     ) : InteractiveSshSession {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val _outputFlow = MutableSharedFlow<String>(extraBufferCapacity = 256)
+        private val _outputFlow = MutableSharedFlow<String>(
+            replay = 64,
+            extraBufferCapacity = 256
+        )
         override val outputFlow: Flow<String> = _outputFlow.asSharedFlow()
 
         private val _connectionState = MutableStateFlow(TerminalConnectionState.CONNECTED)
@@ -215,28 +255,15 @@ class JschSshClient : SshClient {
         private val _lastError = MutableStateFlow<String?>(null)
         override val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
-        private val outputStream = channel.outputStream
-
         init {
             scope.launch {
-                val inputStream = channel.inputStream
                 val buffer = ByteArray(4096)
                 try {
-                    while (isActive && channel.isConnected && session.isConnected) {
-                        val available = inputStream.available()
-                        if (available > 0) {
-                            val read = inputStream.read(buffer, 0, minOf(available, buffer.size))
-                            if (read == -1) break
-                            if (read > 0) {
-                                _outputFlow.emit(String(buffer, 0, read, StandardCharsets.UTF_8))
-                            }
-                        } else {
-                            if (channel.isClosed) break
-                            val read = inputStream.read(buffer, 0, buffer.size)
-                            if (read == -1) break
-                            if (read > 0) {
-                                _outputFlow.emit(String(buffer, 0, read, StandardCharsets.UTF_8))
-                            }
+                    while (isActive && !channel.isClosed) {
+                        val read = inputStream.read(buffer, 0, buffer.size)
+                        if (read == -1) break
+                        if (read > 0) {
+                            _outputFlow.emit(String(buffer, 0, read, StandardCharsets.UTF_8))
                         }
                     }
                     if (_connectionState.value == TerminalConnectionState.CONNECTED) {
@@ -267,15 +294,29 @@ class JschSshClient : SshClient {
             sendBytes(text.toByteArray(StandardCharsets.UTF_8))
         }
 
-        override fun resize(cols: Int, rows: Int) {
-            runCatching {
-                channel.setPtySize(cols.coerceAtLeast(20), rows.coerceAtLeast(10), 0, 0)
+        override fun resize(cols: Int, rows: Int, widthPx: Int, heightPx: Int) {
+            val effectiveCols = cols.coerceAtLeast(20)
+            val effectiveRows = rows.coerceAtLeast(10)
+            val effectiveWidthPx = widthPx.coerceAtLeast(effectiveCols * 8)
+            val effectiveHeightPx = heightPx.coerceAtLeast(effectiveRows * 16)
+            scope.launch {
+                if (channel.isConnected) {
+                    runCatching {
+                        channel.setPtySize(
+                            effectiveCols,
+                            effectiveRows,
+                            effectiveWidthPx,
+                            effectiveHeightPx
+                        )
+                    }
+                }
             }
         }
 
         override fun close() {
             _connectionState.value = TerminalConnectionState.DISCONNECTED
             scope.cancel()
+            runCatching { inputStream.close() }
             runCatching { outputStream.close() }
             runCatching { channel.disconnect() }
             runCatching { session.disconnect() }

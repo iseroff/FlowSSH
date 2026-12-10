@@ -8,9 +8,14 @@ import androidx.compose.ui.text.font.FontWeight
 
 object AnsiTextParser {
 
-    // Match CSI sequences (\u001B[...finalByte), OSC sequences (\u001B]...\u0007 or \u001B\\), and 2-byte ESC sequences
+    // Strip OSC sequences (e.g. \u001B]0;root@server:~\u0007 or \u001B\\ or \u009C) BEFORE control-char normalization
+    private val oscRegex = Regex(
+        """\u001B\][^\u0007\u001B\u009C]*(?:\u0007|\u001B\\|\u009C)"""
+    )
+
+    // Match CSI sequences (\u001B[...finalByte), 3-byte charset sequences (\u001B(B), and 2-byte ESC sequences
     private val escapeRegex = Regex(
-        """\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u001B[@-Z\\-_]"""
+        """\u001B\[[0-9;?]*[ -/]*[@-~]|\u001B[()#][0-9A-Za-z]|\u001B[@-Z\\-_]"""
     )
 
     private val DefaultForeground = Color(0xFFE6EDF3)
@@ -38,13 +43,21 @@ object AnsiTextParser {
     )
 
     fun normalizeControlChars(raw: String): String {
-        val sb = StringBuilder(raw.length)
-        for (ch in raw) {
+        val withoutOsc = oscRegex.replace(raw, "")
+        val sb = StringBuilder(withoutOsc.length)
+        var i = 0
+        while (i < withoutOsc.length) {
+            val ch = withoutOsc[i]
             when (ch) {
                 '\r' -> {
-                    // Carriage return overwrites current line if followed by non-LF content;
-                    // preserve \n boundary by stripping bare \r before \n or resetting current line.
-                    // Simple safe handling: ignore \r when part of \r\n, or keep newline semantics clean.
+                    val next = withoutOsc.getOrNull(i + 1)
+                    if (next == '\n') {
+                        // CRLF -> skip CR so LF commits the line
+                    } else if (next != null) {
+                        // Bare CR resets cursor to the start of the current line
+                        val lastNewline = sb.lastIndexOf('\n')
+                        sb.setLength(if (lastNewline == -1) 0 else lastNewline + 1)
+                    }
                 }
                 '\b' -> {
                     if (sb.isNotEmpty() && sb.last() != '\n') {
@@ -54,6 +67,7 @@ object AnsiTextParser {
                 '\u0007' -> Unit
                 else -> sb.append(ch)
             }
+            i++
         }
         return sb.toString()
     }

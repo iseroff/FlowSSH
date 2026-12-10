@@ -29,18 +29,26 @@ class AnsiTextParserTest {
     }
 
     @Test
-    fun `strips OSC title sequences and bracketed paste sequences`() {
-        val input = "\u001B]0;user@host:~\u0007\u001B[?2004huser@host:~$ ls\r\nfile.txt\n"
+    fun `strips OSC title sequences without leaving 0-title remnant`() {
+        val input = "\u001B]0;root@server: ~\u0007\u001B[?2004hroot@server:~# ls\r\nfile.txt\n"
         val result = AnsiTextParser.parse(input)
 
-        assertEquals("user@host:~$ ls\nfile.txt\n", result.text)
+        assertEquals("root@server:~# ls\nfile.txt\n", result.text)
     }
 
     @Test
-    fun `handles backspace control characters`() {
-        val input = "abx\bc"
+    fun `strips ST-terminated OSC and 3-byte charset sequences`() {
+        val input = "\u001B]0;window title\u001B\\\u001B(B┌───┐\n│ok │\n└───┘"
         val result = AnsiTextParser.parse(input)
 
-        assertEquals("abc", result.text)
+        assertEquals("┌───┐\n│ok │\n└───┘", result.text)
+    }
+
+    @Test
+    fun `handles bare carriage return line overwrite and backspace`() {
+        val input = "loading 10%\rloading 100%\nabx\bc"
+        val result = AnsiTextParser.parse(input)
+
+        assertEquals("loading 100%\nabc", result.text)
     }
 }

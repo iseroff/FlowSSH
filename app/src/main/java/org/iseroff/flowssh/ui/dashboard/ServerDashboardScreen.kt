@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.iseroff.flowssh.domain.model.QuickCommand
 import org.iseroff.flowssh.domain.model.ServerMetrics
@@ -139,10 +141,10 @@ fun ServerDashboardScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Быстрые команды",
                             style = MaterialTheme.typography.titleLarge
@@ -156,7 +158,9 @@ fun ServerDashboardScreen(
 
                     FilledTonalButton(
                         onClick = viewModel::openAddCommandDialog,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.wrapContentWidth()
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
@@ -164,7 +168,11 @@ fun ServerDashboardScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Добавить")
+                        Text(
+                            text = "Добавить",
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -315,12 +323,12 @@ private fun RamCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             MetricHeaderRow(
                 icon = Icons.Rounded.Memory,
-                title = "Память (RAM)",
+                title = "Память",
                 badgeText = "$pct%",
                 accentColor = MaterialTheme.colorScheme.secondary
             )
@@ -362,12 +370,12 @@ private fun DiskCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             MetricHeaderRow(
                 icon = Icons.Rounded.Storage,
-                title = "Диск (${metrics.diskMountPoint})",
+                title = "Диск ${metrics.diskMountPoint}",
                 badgeText = "$pct%",
                 accentColor = MaterialTheme.colorScheme.tertiary
             )
@@ -458,22 +466,25 @@ private fun MetricHeaderRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accentColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        Spacer(modifier = Modifier.width(4.dp))
 
         Surface(
             shape = RoundedCornerShape(8.dp),
@@ -481,8 +492,10 @@ private fun MetricHeaderRow(
         ) {
             Text(
                 text = badgeText,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
     }

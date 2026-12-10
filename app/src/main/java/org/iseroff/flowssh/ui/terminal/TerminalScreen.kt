@@ -1,6 +1,7 @@
 package org.iseroff.flowssh.ui.terminal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -39,11 +42,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +64,7 @@ import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.StatusWarning
 import org.iseroff.flowssh.ui.theme.TerminalBackground
 import org.iseroff.flowssh.ui.theme.TerminalForeground
+import kotlin.math.roundToInt
 
 private data class TerminalAccessoryKey(
     val label: String,
@@ -67,10 +78,30 @@ fun TerminalScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val scrollState = rememberScrollState()
+    val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
+    val density = LocalDensity.current
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(uiState.renderedOutput.text.length) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+        verticalScrollState.animateScrollTo(verticalScrollState.maxValue)
+    }
+
+    LaunchedEffect(viewportSize, uiState.fontSizeSp) {
+        if (viewportSize.width > 0 && viewportSize.height > 0) {
+            val horizontalPadPx = with(density) { 24.dp.toPx() }
+            val verticalPadPx = with(density) { 24.dp.toPx() }
+            val usableWidth = (viewportSize.width - horizontalPadPx).toInt().coerceAtLeast(1)
+            val usableHeight = (viewportSize.height - verticalPadPx).toInt().coerceAtLeast(1)
+            val charWidthPx = with(density) { (uiState.fontSizeSp * 0.6f).sp.toPx() }
+            val lineHeightPx = with(density) { (uiState.fontSizeSp * 1.35f).sp.toPx() }
+            viewModel.onViewportResized(
+                widthPx = usableWidth,
+                heightPx = usableHeight,
+                charWidthPx = charWidthPx,
+                lineHeightPx = lineHeightPx
+            )
+        }
     }
 
     val isConnected = uiState.connectionState == TerminalConnectionState.CONNECTED
@@ -96,7 +127,7 @@ fun TerminalScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Session status strip
+        // Session status strip with compact font zoom controls
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(16.dp),
@@ -105,7 +136,7 @@ fun TerminalScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -115,11 +146,11 @@ fun TerminalScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     val (dotColor, statusText) = when (uiState.connectionState) {
-                        TerminalConnectionState.CONNECTED -> StatusOnline to "PTY подключен"
+                        TerminalConnectionState.CONNECTED -> StatusOnline to "PTY"
                         TerminalConnectionState.CONNECTING -> StatusWarning to "Подключение..."
                         TerminalConnectionState.ERROR -> StatusOffline to "Ошибка"
                         TerminalConnectionState.DISCONNECTED ->
-                            MaterialTheme.colorScheme.onSurfaceVariant to "Отключено"
+                            MaterialTheme.colorScheme.onSurfaceVariant to "Отключен"
                     }
                     Box(
                         modifier = Modifier
@@ -129,18 +160,57 @@ fun TerminalScreen(
                     )
                     Text(
                         text = statusText,
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    IconButton(onClick = viewModel::clearTerminal) {
+                    IconButton(
+                        onClick = viewModel::decreaseFontSize,
+                        enabled = uiState.fontSizeSp > TerminalUiState.MIN_FONT_SIZE_SP,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Remove,
+                            contentDescription = "Уменьшить шрифт",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "${uiState.fontSizeSp.roundToInt()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+
+                    IconButton(
+                        onClick = viewModel::increaseFontSize,
+                        enabled = uiState.fontSizeSp < TerminalUiState.MAX_FONT_SIZE_SP,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Увеличить шрифт",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = viewModel::clearTerminal,
+                        modifier = Modifier.size(36.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.CleaningServices,
-                            contentDescription = "Очистить экран терминала"
+                            contentDescription = "Очистить экран терминала",
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -153,7 +223,7 @@ fun TerminalScreen(
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(
                             imageVector = if (isConnected || isConnecting) {
@@ -164,10 +234,12 @@ fun TerminalScreen(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (isConnected || isConnecting) "Отключить" else "Подключить",
-                            style = MaterialTheme.typography.labelMedium
+                            text = if (isConnected || isConnecting) "Откл." else "Подкл.",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -189,19 +261,21 @@ fun TerminalScreen(
             }
         }
 
-        // Terminal output viewport
+        // Terminal output viewport with both vertical and horizontal scroll
         Surface(
             color = TerminalBackground,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .onSizeChanged { viewportSize = it }
         ) {
             SelectionContainer {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
+                        .verticalScroll(verticalScrollState)
+                        .horizontalScroll(horizontalScrollState)
                         .padding(12.dp)
                 ) {
                     if (uiState.renderedOutput.isEmpty()) {
@@ -211,15 +285,19 @@ fun TerminalScreen(
                             } else {
                                 "Ожидание вывода терминала..."
                             },
-                            style = MonospaceBodyStyle,
+                            style = MonospaceBodyStyle.copy(
+                                fontSize = uiState.fontSizeSp.sp,
+                                lineHeight = (uiState.fontSizeSp * 1.35f).sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
                             text = uiState.renderedOutput,
+                            softWrap = false,
                             style = MonospaceBodyStyle.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                fontSize = uiState.fontSizeSp.sp,
+                                lineHeight = (uiState.fontSizeSp * 1.35f).sp
                             ),
                             color = TerminalForeground
                         )
@@ -274,7 +352,15 @@ fun TerminalScreen(
             OutlinedTextField(
                 value = uiState.commandInput,
                 onValueChange = viewModel::updateCommandInput,
-                placeholder = { Text("Введите команду...") },
+                placeholder = {
+                    Text(
+                        text = when {
+                            isConnected -> "Введите команду..."
+                            isConnecting -> "Подключение..."
+                            else -> "Сессия отключена"
+                        }
+                    )
+                },
                 singleLine = true,
                 enabled = isConnected,
                 textStyle = MonospaceBodyStyle,

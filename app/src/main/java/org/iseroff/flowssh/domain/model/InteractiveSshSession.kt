@@ -17,6 +17,6 @@ interface InteractiveSshSession {
 
     suspend fun sendBytes(bytes: ByteArray)
     suspend fun sendText(text: String)
-    fun resize(cols: Int, rows: Int)
+    fun resize(cols: Int, rows: Int, widthPx: Int = cols * 8, heightPx: Int = rows * 16)
     fun close()
 }

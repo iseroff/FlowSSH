@@ -52,7 +52,7 @@
 
 1. Клонируйте репозиторий:
    ```bash
-   git clone [https://github.com/iseroff/FlowSSH.git](https://github.com/iseroff/FlowSSH.git)
+   git clone https://github.com/iseroff/FlowSSH.git
    cd FlowSSH
    ```
 2. Откройте проект в **Android Studio** (актуальная версия с поддержкой Gradle и Kotlin Compose).

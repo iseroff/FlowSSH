@@ -83,5 +83,7 @@
 
 ## Лицензия
 
+Copyright (C) 2026 iseroff
+
 Проект распространяется под лицензией **GNU General Public License v3.0 (GPLv3)** — подробности в файле [`LICENSE`](LICENSE).  
-Уведомления о лицензиях сторонних библиотек (`mwiede/jsch` и др.) приведены в [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+Уведомления о лицензиях сторонних библиотек (`mwiede/jsch`, `JZlib`, `jBCrypt`) приведены в [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

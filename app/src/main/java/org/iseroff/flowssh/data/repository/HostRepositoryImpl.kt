@@ -22,6 +22,9 @@ class HostRepositoryImpl(
     override fun observeHosts(): Flow<List<HostProfile>> =
         hostDao.observeAll().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun getAllHosts(): List<HostProfile> =
+        hostDao.getAll().map { it.toDomain() }
+
     override fun observeHost(id: Long): Flow<HostProfile?> =
         hostDao.observeById(id).map { it?.toDomain() }
 

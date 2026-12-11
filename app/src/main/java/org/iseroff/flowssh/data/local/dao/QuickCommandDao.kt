@@ -16,6 +16,13 @@ interface QuickCommandDao {
     )
     fun observeForHost(hostId: Long): Flow<List<QuickCommandEntity>>
 
+    @Query(
+        "SELECT * FROM quick_commands " +
+            "WHERE hostId = :hostId " +
+            "ORDER BY sortOrder ASC, id ASC"
+    )
+    suspend fun getByHostId(hostId: Long): List<QuickCommandEntity>
+
     @Query("SELECT COUNT(*) FROM quick_commands")
     suspend fun countAll(): Int
 

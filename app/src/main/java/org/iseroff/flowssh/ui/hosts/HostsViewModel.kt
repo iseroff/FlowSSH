@@ -3,21 +3,33 @@ package org.iseroff.flowssh.ui.hosts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.iseroff.flowssh.domain.model.AuthType
+import org.iseroff.flowssh.domain.model.BackupInspectResult
+import org.iseroff.flowssh.domain.model.DuplicatePolicy
+import org.iseroff.flowssh.domain.model.ExportOptions
 import org.iseroff.flowssh.domain.model.HostCredentials
 import org.iseroff.flowssh.domain.model.HostProfile
 import org.iseroff.flowssh.domain.model.HostReachability
+import org.iseroff.flowssh.domain.model.ProfileBackupException
+import org.iseroff.flowssh.domain.model.ProfileImportResult
 import org.iseroff.flowssh.domain.repository.HostRepository
+import org.iseroff.flowssh.domain.repository.ProfileTransferRepository
+import java.time.LocalDate
 
 data class HostListItem(
     val profile: HostProfile,
@@ -37,28 +49,45 @@ data class HostEditorState(
     val password: String = "",
     val privateKey: String = "",
     val passphrase: String = "",
+    val initialPassword: String = "",
+    val initialPassphrase: String = "",
     val hasExistingSecret: Boolean = false,
     val validationError: String? = null,
     val isSaving: Boolean = false
+)
+
+data class TransferDialogState(
+    val showExportDialog: Boolean = false,
+    val pendingEncryptedImportJson: String? = null,
+    val importPasswordError: String? = null,
+    val isBusy: Boolean = false
 )
 
 data class HostsUiState(
     val items: List<HostListItem> = emptyList(),
     val isRefreshingReachability: Boolean = false,
     val editorState: HostEditorState = HostEditorState(),
-    val hostPendingDelete: HostProfile? = null
+    val hostPendingDelete: HostProfile? = null,
+    val transferState: TransferDialogState = TransferDialogState()
 )
 
 class HostsViewModel(
-    private val hostRepository: HostRepository
+    private val hostRepository: HostRepository,
+    private val profileTransferRepository: ProfileTransferRepository
 ) : ViewModel() {
 
     private val reachabilityMap = MutableStateFlow<Map<Long, HostReachability>>(emptyMap())
     private val isRefreshing = MutableStateFlow(false)
     private val editorState = MutableStateFlow(HostEditorState())
     private val hostPendingDelete = MutableStateFlow<HostProfile?>(null)
+    private val transferState = MutableStateFlow(TransferDialogState())
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
     private var lastCheckedIds: Set<Long> = emptySet()
+    private var pendingExportJson: String? = null
+    private var pendingExportCount: Int = 0
 
     val uiState: StateFlow<HostsUiState> = combine(
         hostRepository.observeHosts(),
@@ -79,6 +108,8 @@ class HostsViewModel(
             editorState = editor,
             hostPendingDelete = pendingDelete
         )
+    }.combine(transferState) { base, transfer ->
+        base.copy(transferState = transfer)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -139,7 +170,13 @@ class HostsViewModel(
 
     fun openEditEditor(profile: HostProfile) {
         viewModelScope.launch {
-            val hasSecret = hostRepository.hasStoredCredentials(profile.id, profile.authType)
+            val credentials = hostRepository.getCredentials(profile.id)
+            val savedPassword = credentials.password.orEmpty()
+            val savedPassphrase = credentials.passphrase.orEmpty()
+            val hasSecret = when (profile.authType) {
+                AuthType.PASSWORD -> savedPassword.isNotEmpty()
+                AuthType.PRIVATE_KEY -> !credentials.privateKey.isNullOrBlank()
+            }
             editorState.value = HostEditorState(
                 isVisible = true,
                 editingHostId = profile.id,
@@ -150,6 +187,10 @@ class HostsViewModel(
                 username = profile.username,
                 tag = profile.tag,
                 authType = profile.authType,
+                password = savedPassword,
+                passphrase = savedPassphrase,
+                initialPassword = savedPassword,
+                initialPassphrase = savedPassphrase,
                 hasExistingSecret = hasSecret
             )
         }
@@ -208,11 +249,17 @@ class HostsViewModel(
 
             val credentials = when (state.authType) {
                 AuthType.PASSWORD -> HostCredentials(
-                    password = state.password.takeIf { it.isNotEmpty() || !isEditing }
+                    password = state.password.takeIf {
+                        it.isNotEmpty() && (!isEditing || it != state.initialPassword)
+                    }
                 )
                 AuthType.PRIVATE_KEY -> HostCredentials(
                     privateKey = state.privateKey.takeIf { it.isNotBlank() || !isEditing }?.trim(),
-                    passphrase = state.passphrase.takeIf { state.privateKey.isNotBlank() || it.isNotEmpty() }
+                    passphrase = when {
+                        !isEditing -> state.passphrase.takeIf { it.isNotEmpty() }
+                        state.passphrase != state.initialPassphrase -> state.passphrase
+                        else -> null
+                    }
                 )
             }
 
@@ -239,12 +286,183 @@ class HostsViewModel(
         }
     }
 
+    fun openExportDialog() {
+        if (uiState.value.items.isEmpty()) {
+            _snackbarMessages.tryEmit("Нет сохранённых серверов для экспорта")
+            return
+        }
+        transferState.update { it.copy(showExportDialog = true) }
+    }
+
+    fun dismissExportDialog() {
+        transferState.update { it.copy(showExportDialog = false) }
+    }
+
+    fun prepareExport(
+        options: ExportOptions,
+        onReadyToCreateFile: (suggestedFileName: String) -> Unit
+    ) {
+        viewModelScope.launch {
+            transferState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.IO) {
+                profileTransferRepository.buildExportJson(options)
+            }
+            transferState.update { it.copy(isBusy = false, showExportDialog = false) }
+            result.onSuccess { (json, count) ->
+                pendingExportJson = json
+                pendingExportCount = count
+                val fileName = "flowssh-profiles-${LocalDate.now()}.json"
+                onReadyToCreateFile(fileName)
+            }.onFailure { error ->
+                _snackbarMessages.tryEmit(error.message ?: "Не удалось подготовить экспорт")
+            }
+        }
+    }
+
+    fun writePendingExportTo(writer: (String) -> Unit) {
+        val json = pendingExportJson ?: return
+        val count = pendingExportCount
+        pendingExportJson = null
+        pendingExportCount = 0
+
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { writer(json) }
+            }
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Экспортировано профилей: $count")
+            }.onFailure { error ->
+                _snackbarMessages.tryEmit(
+                    "Ошибка записи файла: ${error.localizedMessage ?: "неизвестный сбой"}"
+                )
+            }
+        }
+    }
+
+    fun clearPendingExport() {
+        pendingExportJson = null
+        pendingExportCount = 0
+    }
+
+    fun handleImportedJson(rawJson: String) {
+        viewModelScope.launch {
+            transferState.update { it.copy(isBusy = true) }
+            val inspected = profileTransferRepository.inspectBackup(rawJson)
+            inspected.onSuccess { result ->
+                when (result) {
+                    is BackupInspectResult.Plain -> {
+                        val importResult = withContext(Dispatchers.IO) {
+                            profileTransferRepository.importFromJson(
+                                rawJson = rawJson,
+                                duplicatePolicy = DuplicatePolicy.SKIP
+                            )
+                        }
+                        transferState.update { it.copy(isBusy = false) }
+                        importResult.onSuccess { summary ->
+                            _snackbarMessages.tryEmit(formatImportSummary(summary))
+                        }.onFailure { err ->
+                            _snackbarMessages.tryEmit(err.message ?: "Не удалось импортировать файл")
+                        }
+                    }
+
+                    is BackupInspectResult.Encrypted -> {
+                        transferState.update {
+                            it.copy(
+                                isBusy = false,
+                                pendingEncryptedImportJson = result.rawJson,
+                                importPasswordError = null
+                            )
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                transferState.update { it.copy(isBusy = false) }
+                _snackbarMessages.tryEmit(err.message ?: "Некорректный файл резервной копии")
+            }
+        }
+    }
+
+    fun confirmEncryptedImport(masterPassword: String) {
+        val rawJson = transferState.value.pendingEncryptedImportJson ?: return
+        if (masterPassword.isEmpty()) {
+            transferState.update { it.copy(importPasswordError = "Введите мастер-пароль") }
+            return
+        }
+
+        viewModelScope.launch {
+            transferState.update { it.copy(isBusy = true, importPasswordError = null) }
+            val result = withContext(Dispatchers.IO) {
+                profileTransferRepository.importFromJson(
+                    rawJson = rawJson,
+                    masterPassword = masterPassword,
+                    duplicatePolicy = DuplicatePolicy.SKIP
+                )
+            }
+            result.onSuccess { summary ->
+                transferState.update {
+                    it.copy(
+                        isBusy = false,
+                        pendingEncryptedImportJson = null,
+                        importPasswordError = null
+                    )
+                }
+                _snackbarMessages.tryEmit(formatImportSummary(summary))
+            }.onFailure { err ->
+                if (err is ProfileBackupException.WrongPassword) {
+                    transferState.update {
+                        it.copy(
+                            isBusy = false,
+                            importPasswordError = err.message ?: "Неверный мастер-пароль"
+                        )
+                    }
+                } else {
+                    transferState.update {
+                        it.copy(
+                            isBusy = false,
+                            pendingEncryptedImportJson = null,
+                            importPasswordError = null
+                        )
+                    }
+                    _snackbarMessages.tryEmit(err.message ?: "Не удалось импортировать файл")
+                }
+            }
+        }
+    }
+
+    fun dismissEncryptedImportDialog() {
+        transferState.update {
+            it.copy(
+                pendingEncryptedImportJson = null,
+                importPasswordError = null
+            )
+        }
+    }
+
+    fun reportTransferError(message: String) {
+        _snackbarMessages.tryEmit(message)
+    }
+
+    private fun formatImportSummary(summary: ProfileImportResult): String = when {
+        summary.importedCount > 0 && summary.skippedDuplicates > 0 ->
+            "Импортировано: ${summary.importedCount}, пропущено дубликатов: ${summary.skippedDuplicates}"
+        summary.importedCount > 0 ->
+            "Импортировано профилей: ${summary.importedCount}"
+        summary.skippedDuplicates > 0 ->
+            "Новых профилей нет (пропущено дубликатов: ${summary.skippedDuplicates})"
+        else ->
+            "В файле не найдено профилей для импорта"
+    }
+
     class Factory(
-        private val hostRepository: HostRepository
+        private val hostRepository: HostRepository,
+        private val profileTransferRepository: ProfileTransferRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HostsViewModel(hostRepository) as T
+            return HostsViewModel(
+                hostRepository = hostRepository,
+                profileTransferRepository = profileTransferRepository
+            ) as T
         }
     }
 }

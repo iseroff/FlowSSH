@@ -25,15 +25,12 @@ import org.iseroff.flowssh.domain.model.AuthType
 import org.iseroff.flowssh.domain.model.HostCredentials
 import org.iseroff.flowssh.domain.model.HostProfile
 import org.iseroff.flowssh.domain.model.InteractiveSshSession
+import org.iseroff.flowssh.domain.model.SshConnectionException
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 
 class JschSshClient : SshClient {
@@ -201,38 +198,8 @@ class JschSshClient : SshClient {
     }
 
     private fun mapSshException(error: Throwable, host: HostProfile): IOException {
-        if (error is IllegalStateException) {
-            return IOException(error.message ?: "Неверные учётные данные", error)
-        }
-
-        val root = generateSequence(error) { it.cause }.lastOrNull() ?: error
-        val msg = (error.message ?: "").lowercase()
-        val rootMsg = (root.message ?: "").lowercase()
-
-        val russianMessage = when {
-            msg.contains("auth fail") || msg.contains("auth cancel") ->
-                "Ошибка аутентификации на ${host.host}: проверьте логин, пароль или приватный ключ"
-
-            msg.contains("invalid privatekey") || rootMsg.contains("invalid privatekey") ->
-                "Некорректный формат приватного ключа или неверная парольная фраза"
-
-            root is UnknownHostException || msg.contains("unknownhostexception") ->
-                "Не удалось разрешить адрес хоста «${host.host}»"
-
-            root is SocketTimeoutException || msg.contains("timeout") ->
-                "Превышено время ожидания подключения к ${host.host}:${host.port}"
-
-            root is ConnectException || root is NoRouteToHostException || msg.contains("connection refused") ->
-                "Соединение отклонено или сервер ${host.host}:${host.port} недоступен"
-
-            error is JSchException ->
-                "Ошибка SSH (${host.host}:${host.port}): ${error.message ?: "неизвестный сбой"}"
-
-            else ->
-                error.message ?: "Не удалось выполнить SSH-операцию"
-        }
-
-        return IOException(russianMessage, error)
+        if (error is SshConnectionException) return error
+        return SshConnectionException(SshErrorClassifier.classify(error, host), error)
     }
 
     private class JschInteractiveSession(

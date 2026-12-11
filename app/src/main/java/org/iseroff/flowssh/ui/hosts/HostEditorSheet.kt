@@ -64,8 +64,8 @@ fun HostEditorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
-    var showPassword by remember { mutableStateOf(false) }
-    var showPassphrase by remember { mutableStateOf(false) }
+    var showPassword by remember(state.editingHostId) { mutableStateOf(false) }
+    var showPassphrase by remember(state.editingHostId) { mutableStateOf(false) }
     var fileLoadError by remember { mutableStateOf<String?>(null) }
 
     val keyFilePickerLauncher = rememberLauncherForActivityResult(
@@ -300,7 +300,11 @@ fun HostEditorSheet(
                                 } else {
                                     Icons.Rounded.Visibility
                                 },
-                                contentDescription = null
+                                contentDescription = if (showPassphrase) {
+                                    "Скрыть парольную фразу"
+                                } else {
+                                    "Показать парольную фразу"
+                                }
                             )
                         }
                     },

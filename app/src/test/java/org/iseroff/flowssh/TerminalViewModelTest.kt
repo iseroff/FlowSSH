@@ -252,6 +252,7 @@ class TerminalViewModelTest {
         )
 
         override fun observeHosts(): Flow<List<HostProfile>> = flowOf(listOf(host))
+        override suspend fun getAllHosts(): List<HostProfile> = listOf(host)
         override fun observeHost(id: Long): Flow<HostProfile?> = flowOf(host)
         override suspend fun getHost(id: Long): HostProfile = host
         override suspend fun saveHost(profile: HostProfile, credentials: HostCredentials): Long = 1L

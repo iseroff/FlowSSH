@@ -4,6 +4,7 @@ import android.content.Context
 import org.iseroff.flowssh.data.local.FlowSshDatabase
 import org.iseroff.flowssh.data.repository.CommandHistoryRepositoryImpl
 import org.iseroff.flowssh.data.repository.HostRepositoryImpl
+import org.iseroff.flowssh.data.repository.ProfileTransferRepositoryImpl
 import org.iseroff.flowssh.data.repository.QuickCommandRepositoryImpl
 import org.iseroff.flowssh.data.repository.ServerMetricsRepositoryImpl
 import org.iseroff.flowssh.data.repository.TerminalRepositoryImpl
@@ -14,6 +15,7 @@ import org.iseroff.flowssh.data.ssh.SshClient
 import org.iseroff.flowssh.data.ssh.TcpReachabilityProbe
 import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
+import org.iseroff.flowssh.domain.repository.ProfileTransferRepository
 import org.iseroff.flowssh.domain.repository.QuickCommandRepository
 import org.iseroff.flowssh.domain.repository.ServerMetricsRepository
 import org.iseroff.flowssh.domain.repository.TerminalRepository
@@ -65,6 +67,13 @@ class AppContainer(context: Context) {
     val commandHistoryRepository: CommandHistoryRepository by lazy {
         CommandHistoryRepositoryImpl(
             commandHistoryDao = database.commandHistoryDao()
+        )
+    }
+
+    val profileTransferRepository: ProfileTransferRepository by lazy {
+        ProfileTransferRepositoryImpl(
+            hostRepository = hostRepository,
+            quickCommandRepository = quickCommandRepository
         )
     }
 }

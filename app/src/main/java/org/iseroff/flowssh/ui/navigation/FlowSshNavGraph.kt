@@ -27,7 +27,10 @@ fun FlowSshNavGraph(appContainer: AppContainer) {
     ) {
         composable(Routes.HOSTS) {
             val hostsViewModel: HostsViewModel = viewModel(
-                factory = HostsViewModel.Factory(appContainer.hostRepository)
+                factory = HostsViewModel.Factory(
+                    hostRepository = appContainer.hostRepository,
+                    profileTransferRepository = appContainer.profileTransferRepository
+                )
             )
             HostsScreen(
                 viewModel = hostsViewModel,

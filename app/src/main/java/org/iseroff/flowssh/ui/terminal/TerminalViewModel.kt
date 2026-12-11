@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import org.iseroff.flowssh.data.ssh.AnsiTextParser
 import org.iseroff.flowssh.domain.model.CommandHistoryItem
 import org.iseroff.flowssh.domain.model.InteractiveSshSession
+import org.iseroff.flowssh.domain.model.SshConnectionError
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
 import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
@@ -30,7 +31,7 @@ enum class HistoryFilter {
 
 data class TerminalUiState(
     val connectionState: TerminalConnectionState = TerminalConnectionState.DISCONNECTED,
-    val errorMessage: String? = null,
+    val error: SshConnectionError? = null,
     val renderedOutput: AnnotatedString = AnnotatedString(""),
     val commandInput: String = "",
     val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
@@ -39,6 +40,9 @@ data class TerminalUiState(
     val historyFilter: HistoryFilter = HistoryFilter.CURRENT_SERVER,
     val historyItems: List<CommandHistoryItem> = emptyList()
 ) {
+    val errorMessage: String?
+        get() = error?.userMessage
+
     companion object {
         const val DEFAULT_FONT_SIZE_SP = 11.5f
         const val MIN_FONT_SIZE_SP = 8f
@@ -109,7 +113,7 @@ class TerminalViewModel(
             _uiState.update {
                 it.copy(
                     connectionState = TerminalConnectionState.CONNECTING,
-                    errorMessage = null
+                    error = null
                 )
             }
 
@@ -118,7 +122,10 @@ class TerminalViewModel(
                 _uiState.update {
                     it.copy(
                         connectionState = TerminalConnectionState.ERROR,
-                        errorMessage = "Профиль сервера не найден"
+                        error = SshConnectionError(
+                            userMessage = "Профиль сервера не найден",
+                            technicalCode = "HOST_NOT_FOUND"
+                        )
                     )
                 }
                 return@launch
@@ -147,7 +154,10 @@ class TerminalViewModel(
                 _uiState.update {
                     it.copy(
                         connectionState = TerminalConnectionState.ERROR,
-                        errorMessage = error.message ?: "Не удалось открыть SSH-терминал"
+                        error = SshConnectionError.fromThrowable(
+                            throwable = error,
+                            fallbackMessage = "Не удалось открыть SSH-терминал"
+                        )
                     )
                 }
             }
@@ -179,11 +189,18 @@ class TerminalViewModel(
                     activeSession = null
                     val parsed = AnsiTextParser.parse(rawBuffer.toString())
                     _uiState.update {
+                        val fallbackErr = session.lastError.value?.let { msg ->
+                            SshConnectionError(
+                                userMessage = msg,
+                                technicalCode = "SSH_SESSION_ERROR",
+                                rawDetails = msg
+                            )
+                        }
                         it.copy(
                             connectionState = state,
                             renderedOutput = parsed,
                             commandInput = "",
-                            errorMessage = it.errorMessage ?: session.lastError.value
+                            error = it.error ?: fallbackErr
                         )
                     }
                 } else {
@@ -195,7 +212,15 @@ class TerminalViewModel(
         errorJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             session.lastError.collect { err ->
                 if (err != null) {
-                    _uiState.update { it.copy(errorMessage = err) }
+                    _uiState.update {
+                        it.copy(
+                            error = SshConnectionError(
+                                userMessage = err,
+                                technicalCode = "SSH_SESSION_ERROR",
+                                rawDetails = err
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -396,7 +421,7 @@ class TerminalViewModel(
                 connectionState = TerminalConnectionState.DISCONNECTED,
                 renderedOutput = updatedOutput,
                 commandInput = "",
-                errorMessage = if (keepBuffer) it.errorMessage else null
+                error = if (keepBuffer) it.error else null
             )
         }
     }

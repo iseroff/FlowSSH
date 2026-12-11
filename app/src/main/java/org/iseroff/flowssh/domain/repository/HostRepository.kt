@@ -8,6 +8,7 @@ import org.iseroff.flowssh.domain.model.HostReachability
 
 interface HostRepository {
     fun observeHosts(): Flow<List<HostProfile>>
+    suspend fun getAllHosts(): List<HostProfile>
     fun observeHost(id: Long): Flow<HostProfile?>
     suspend fun getHost(id: Long): HostProfile?
     suspend fun saveHost(profile: HostProfile, credentials: HostCredentials): Long

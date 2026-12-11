@@ -12,10 +12,11 @@
 
 ## Установка
 
-Скачайте готовый подписанный APK-файл из раздела [**Releases**](https://github.com/iseroff/FlowSSH/releases/latest) (актуальный релиз — **`FlowSSH-v0.1.1.apk`**) и установите на устройство под управлением **Android 8.0 (API 26)** или новее.
+Скачайте актуальный подписанный APK со страницы [Releases](https://github.com/iseroff/FlowSSH/releases/latest):
+- **[FlowSSH-v0.1.2.apk](https://github.com/iseroff/FlowSSH/releases/download/v0.1.2/FlowSSH-v0.1.2.apk)** (Android 8.0+ / API 26+)
+
 
 ---
-
 ## Основные возможности
 
 - **Управление профилями серверов:**

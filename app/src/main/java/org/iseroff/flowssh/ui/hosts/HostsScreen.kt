@@ -1,5 +1,8 @@
 package org.iseroff.flowssh.ui.hosts
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -37,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,8 +77,52 @@ fun HostsScreen(
     onHostSelected: (Long) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var topMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    val createExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) {
+            viewModel.clearPendingExport()
+            return@rememberLauncherForActivityResult
+        }
+        viewModel.writePendingExportTo { json ->
+            val stream = context.contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Не удалось открыть файл для записи")
+            stream.bufferedWriter().use { it.write(json) }
+        }
+    }
+
+    val openImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val content = context.contentResolver.openInputStream(uri)
+                ?.bufferedReader()
+                ?.use { it.readText() }
+            if (content == null) {
+                viewModel.reportTransferError("Не удалось прочитать выбранный файл")
+            } else {
+                viewModel.handleImportedJson(content)
+            }
+        } catch (e: Exception) {
+            viewModel.reportTransferError(
+                "Ошибка чтения файла: ${e.localizedMessage ?: "неизвестный сбой"}"
+            )
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -91,6 +144,42 @@ fun HostsScreen(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Проверить доступность серверов"
                         )
+                    }
+
+                    Box {
+                        IconButton(onClick = { topMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Меню резервного копирования"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = topMenuExpanded,
+                            onDismissRequest = { topMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Экспорт профилей") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                                },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    viewModel.openExportDialog()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Импорт профилей") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Download, contentDescription = null)
+                                },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    openImportLauncher.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -181,6 +270,27 @@ fun HostsScreen(
                     Text("Отмена")
                 }
             }
+        )
+    }
+
+    if (uiState.transferState.showExportDialog) {
+        ExportProfilesDialog(
+            isBusy = uiState.transferState.isBusy,
+            onDismiss = viewModel::dismissExportDialog,
+            onConfirm = { options ->
+                viewModel.prepareExport(options) { suggestedFileName ->
+                    createExportLauncher.launch(suggestedFileName)
+                }
+            }
+        )
+    }
+
+    if (uiState.transferState.pendingEncryptedImportJson != null) {
+        ImportPasswordDialog(
+            errorMessage = uiState.transferState.importPasswordError,
+            isBusy = uiState.transferState.isBusy,
+            onDismiss = viewModel::dismissEncryptedImportDialog,
+            onConfirm = viewModel::confirmEncryptedImport
         )
     }
 }

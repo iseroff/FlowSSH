@@ -20,6 +20,9 @@ class QuickCommandRepositoryImpl(
     override fun observeCommandsForHost(hostId: Long): Flow<List<QuickCommand>> =
         quickCommandDao.observeForHost(hostId).map { list -> list.map { it.toDomain() } }
 
+    override suspend fun getCommandsForHost(hostId: Long): List<QuickCommand> =
+        quickCommandDao.getByHostId(hostId).map { it.toDomain() }
+
     override suspend fun addCommand(command: QuickCommand): Long =
         quickCommandDao.insert(command.toEntity())
 

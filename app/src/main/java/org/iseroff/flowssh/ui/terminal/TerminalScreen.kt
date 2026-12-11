@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Remove
@@ -50,16 +51,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
+import org.iseroff.flowssh.ui.components.ConnectionErrorCard
 import org.iseroff.flowssh.ui.theme.MonospaceBodyStyle
-import org.iseroff.flowssh.ui.theme.StatusOffline
 import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.StatusWarning
 import org.iseroff.flowssh.ui.theme.TerminalBackground
@@ -140,32 +142,20 @@ fun TerminalScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    val (dotColor, statusText) = when (uiState.connectionState) {
-                        TerminalConnectionState.CONNECTED -> StatusOnline to "PTY"
-                        TerminalConnectionState.CONNECTING -> StatusWarning to "Подключение..."
-                        TerminalConnectionState.ERROR -> StatusOffline to "Ошибка"
-                        TerminalConnectionState.DISCONNECTED ->
-                            MaterialTheme.colorScheme.onSurfaceVariant to "Отключен"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                val (dotColor, statusDescription) = when (uiState.connectionState) {
+                    TerminalConnectionState.CONNECTED -> StatusOnline to "PTY подключен"
+                    TerminalConnectionState.CONNECTING -> StatusWarning to "Подключение PTY"
+                    TerminalConnectionState.ERROR -> MaterialTheme.colorScheme.error to "Ошибка подключения PTY"
+                    TerminalConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline to "PTY отключен"
                 }
+                Box(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .semantics { contentDescription = statusDescription }
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -204,8 +194,19 @@ fun TerminalScreen(
                     }
 
                     IconButton(
+                        onClick = viewModel::openHistorySheet,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = "История команд",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
                         onClick = viewModel::clearTerminal,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CleaningServices,
@@ -246,19 +247,9 @@ fun TerminalScreen(
             }
         }
 
-        if (uiState.errorMessage != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = uiState.errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-            }
+        val terminalError = uiState.error
+        if (terminalError != null) {
+            ConnectionErrorCard(error = terminalError)
         }
 
         // Terminal output viewport with both vertical and horizontal scroll
@@ -384,5 +375,19 @@ fun TerminalScreen(
                 )
             }
         }
+    }
+
+    if (uiState.isHistorySheetVisible) {
+        CommandHistorySheet(
+            items = uiState.historyItems,
+            query = uiState.historyQuery,
+            filter = uiState.historyFilter,
+            onQueryChange = viewModel::updateHistoryQuery,
+            onFilterChange = viewModel::selectHistoryFilter,
+            onSelectCommand = viewModel::selectHistoryCommand,
+            onDeleteItem = viewModel::deleteHistoryItem,
+            onClearHistory = viewModel::clearHistory,
+            onDismiss = viewModel::dismissHistorySheet
+        )
     }
 }

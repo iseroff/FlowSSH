@@ -11,6 +11,9 @@ interface HostDao {
     @Query("SELECT * FROM hosts ORDER BY createdAt DESC, id DESC")
     fun observeAll(): Flow<List<HostEntity>>
 
+    @Query("SELECT * FROM hosts ORDER BY createdAt DESC, id DESC")
+    suspend fun getAll(): List<HostEntity>
+
     @Query("SELECT * FROM hosts WHERE id = :id")
     fun observeById(id: Long): Flow<HostEntity?>
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -62,7 +63,8 @@ fun ServerWorkspaceScreen(
         factory = TerminalViewModel.Factory(
             hostId = hostId,
             hostRepository = appContainer.hostRepository,
-            terminalRepository = appContainer.terminalRepository
+            terminalRepository = appContainer.terminalRepository,
+            commandHistoryRepository = appContainer.commandHistoryRepository
         )
     )
 
@@ -98,6 +100,16 @@ fun ServerWorkspaceScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (selectedTab == ServerTab.DASHBOARD) {
+                        IconButton(onClick = dashboardViewModel::refreshMetrics) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Обновить дашборд"
                             )
                         }
                     }

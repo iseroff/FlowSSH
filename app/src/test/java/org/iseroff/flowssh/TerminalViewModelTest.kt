@@ -7,19 +7,23 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.iseroff.flowssh.domain.model.AuthType
+import org.iseroff.flowssh.domain.model.CommandHistoryItem
 import org.iseroff.flowssh.domain.model.HostCredentials
 import org.iseroff.flowssh.domain.model.HostProfile
 import org.iseroff.flowssh.domain.model.HostReachability
 import org.iseroff.flowssh.domain.model.InteractiveSshSession
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
+import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
 import org.iseroff.flowssh.domain.repository.TerminalRepository
+import org.iseroff.flowssh.ui.terminal.HistoryFilter
 import org.iseroff.flowssh.ui.terminal.TerminalViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -46,7 +50,12 @@ class TerminalViewModelTest {
     @Test
     fun `explicit disconnect appends separator and blocks input and sending`() = runTest(testDispatcher) {
         val fakeRepo = FakeTerminalRepository()
-        val viewModel = TerminalViewModel(1L, FakeHostRepository(), fakeRepo)
+        val viewModel = TerminalViewModel(
+            1L,
+            FakeHostRepository(),
+            fakeRepo,
+            FakeCommandHistoryRepository()
+        )
         advanceUntilIdle()
 
         val session = fakeRepo.sessions.last()
@@ -80,7 +89,12 @@ class TerminalViewModelTest {
     @Test
     fun `server disconnect and error append separator once and block input`() = runTest(testDispatcher) {
         val fakeRepo = FakeTerminalRepository()
-        val viewModel = TerminalViewModel(1L, FakeHostRepository(), fakeRepo)
+        val viewModel = TerminalViewModel(
+            1L,
+            FakeHostRepository(),
+            fakeRepo,
+            FakeCommandHistoryRepository()
+        )
         advanceUntilIdle()
 
         val session = fakeRepo.sessions.last()
@@ -104,7 +118,12 @@ class TerminalViewModelTest {
     @Test
     fun `reconnect clears previous session buffer and disconnect banner`() = runTest(testDispatcher) {
         val fakeRepo = FakeTerminalRepository()
-        val viewModel = TerminalViewModel(1L, FakeHostRepository(), fakeRepo)
+        val viewModel = TerminalViewModel(
+            1L,
+            FakeHostRepository(),
+            fakeRepo,
+            FakeCommandHistoryRepository()
+        )
         advanceUntilIdle()
 
         val firstSession = fakeRepo.sessions.last()
@@ -133,7 +152,12 @@ class TerminalViewModelTest {
     fun `early prompt emitted inside openSession is received on initial connect and reconnect`() =
         runTest(testDispatcher) {
             val fakeRepo = FakeTerminalRepository(initialPrompt = "Welcome\r\nroot@server:~# ")
-            val viewModel = TerminalViewModel(1L, FakeHostRepository(), fakeRepo)
+            val viewModel = TerminalViewModel(
+                1L,
+                FakeHostRepository(),
+                fakeRepo,
+                FakeCommandHistoryRepository()
+            )
             advanceUntilIdle()
 
             assertEquals("Welcome\nroot@server:~# ", viewModel.uiState.value.renderedOutput.text)
@@ -150,6 +174,73 @@ class TerminalViewModelTest {
             assertEquals("Welcome\nroot@server:~# ", viewModel.uiState.value.renderedOutput.text)
         }
 
+    @Test
+    fun `command history records valid commands, ignores short ones, filters, inserts and deletes`() =
+        runTest(testDispatcher) {
+            val historyRepo = FakeCommandHistoryRepository()
+            historyRepo.recordCommand(2L, "docker ps")
+            historyRepo.recordCommand(2L, "docker ps")
+
+            val viewModel = TerminalViewModel(
+                1L,
+                FakeHostRepository(),
+                FakeTerminalRepository(),
+                historyRepo
+            )
+            advanceUntilIdle()
+
+            // Empty, whitespace, and 1-char commands must be ignored
+            viewModel.updateCommandInput("")
+            viewModel.submitCommand()
+            viewModel.updateCommandInput("   ")
+            viewModel.submitCommand()
+            viewModel.updateCommandInput("y")
+            viewModel.submitCommand()
+
+            // Valid commands are recorded and upserted
+            viewModel.updateCommandInput("systemctl status nginx")
+            viewModel.submitCommand()
+            viewModel.updateCommandInput("  htop  ")
+            viewModel.submitCommand()
+            viewModel.updateCommandInput("htop")
+            viewModel.submitCommand()
+            advanceUntilIdle()
+
+            val serverItems = viewModel.uiState.value.historyItems
+            assertEquals(2, serverItems.size)
+            assertEquals("htop", serverItems.first().command)
+            assertEquals(2, serverItems.first().usageCount)
+
+            // Search query filters by substring
+            viewModel.updateHistoryQuery("nginx")
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.historyItems.size)
+            assertEquals("systemctl status nginx", viewModel.uiState.value.historyItems.first().command)
+
+            // Switching to ALL_SERVERS reveals commands from server 2 as well
+            viewModel.updateHistoryQuery("")
+            viewModel.selectHistoryFilter(HistoryFilter.ALL_SERVERS)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.historyItems.any { it.command == "docker ps" })
+
+            // Selecting history item inserts into commandInput and closes sheet
+            viewModel.openHistorySheet()
+            assertTrue(viewModel.uiState.value.isHistorySheetVisible)
+            viewModel.selectHistoryCommand("docker ps")
+            assertEquals("docker ps", viewModel.uiState.value.commandInput)
+            assertFalse(viewModel.uiState.value.isHistorySheetVisible)
+
+            // Deleting single item and clearing history work cleanly
+            val dockerItem = viewModel.uiState.value.historyItems.first { it.command == "docker ps" }
+            viewModel.deleteHistoryItem(dockerItem)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.historyItems.any { it.command == "docker ps" })
+
+            viewModel.clearHistory()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.historyItems.isEmpty())
+        }
+
     private class FakeHostRepository : HostRepository {
         private val host = HostProfile(
             id = 1L,
@@ -161,6 +252,7 @@ class TerminalViewModelTest {
         )
 
         override fun observeHosts(): Flow<List<HostProfile>> = flowOf(listOf(host))
+        override suspend fun getAllHosts(): List<HostProfile> = listOf(host)
         override fun observeHost(id: Long): Flow<HostProfile?> = flowOf(host)
         override suspend fun getHost(id: Long): HostProfile = host
         override suspend fun saveHost(profile: HostProfile, credentials: HostCredentials): Long = 1L
@@ -191,6 +283,83 @@ class TerminalViewModelTest {
             }
             sessions += session
             return Result.success(session)
+        }
+    }
+
+    private class FakeCommandHistoryRepository : CommandHistoryRepository {
+        private var nextId = 1L
+        private var tick = 1000L
+        private val itemsFlow = MutableStateFlow<List<CommandHistoryItem>>(emptyList())
+
+        override suspend fun recordCommand(serverId: Long?, command: String) {
+            val normalized = command.trim()
+            if (normalized.length < 2) return
+            tick += 10L
+            val current = itemsFlow.value.toMutableList()
+            val idx = current.indexOfFirst { it.serverId == serverId && it.command == normalized }
+            if (idx >= 0) {
+                val existing = current[idx]
+                current[idx] = existing.copy(
+                    usageCount = existing.usageCount + 1,
+                    lastUsedAt = tick
+                )
+            } else {
+                current += CommandHistoryItem(
+                    id = nextId++,
+                    serverId = serverId,
+                    command = normalized,
+                    usageCount = 1,
+                    lastUsedAt = tick
+                )
+            }
+            itemsFlow.value = current
+        }
+
+        override fun observeForServer(serverId: Long, query: String): Flow<List<CommandHistoryItem>> =
+            itemsFlow.map { list ->
+                val q = query.trim()
+                list.filter {
+                    it.serverId == serverId && (q.isEmpty() || it.command.contains(q, ignoreCase = true))
+                }.sortedWith(
+                    compareByDescending<CommandHistoryItem> { it.lastUsedAt }
+                        .thenByDescending { it.usageCount }
+                )
+            }
+
+        override fun observePopularAll(query: String): Flow<List<CommandHistoryItem>> =
+            itemsFlow.map { list ->
+                val q = query.trim()
+                list.filter { q.isEmpty() || it.command.contains(q, ignoreCase = true) }
+                    .groupBy { it.command }
+                    .map { (cmd, group) ->
+                        CommandHistoryItem(
+                            id = group.minOf { it.id },
+                            serverId = null,
+                            command = cmd,
+                            usageCount = group.sumOf { it.usageCount },
+                            lastUsedAt = group.maxOf { it.lastUsedAt }
+                        )
+                    }
+                    .sortedWith(
+                        compareByDescending<CommandHistoryItem> { it.usageCount }
+                            .thenByDescending { it.lastUsedAt }
+                    )
+            }
+
+        override suspend fun deleteById(id: Long) {
+            itemsFlow.value = itemsFlow.value.filterNot { it.id == id }
+        }
+
+        override suspend fun deleteByCommand(command: String) {
+            itemsFlow.value = itemsFlow.value.filterNot { it.command == command }
+        }
+
+        override suspend fun clearForServer(serverId: Long) {
+            itemsFlow.value = itemsFlow.value.filterNot { it.serverId == serverId }
+        }
+
+        override suspend fun clearAll() {
+            itemsFlow.value = emptyList()
         }
     }
 

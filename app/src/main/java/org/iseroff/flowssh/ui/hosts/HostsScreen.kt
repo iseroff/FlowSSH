@@ -1,36 +1,40 @@
 package org.iseroff.flowssh.ui.hosts
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -47,28 +51,49 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.iseroff.flowssh.domain.model.AuthType
 import org.iseroff.flowssh.domain.model.HostProfile
 import org.iseroff.flowssh.domain.model.HostReachability
+import org.iseroff.flowssh.ui.theme.LocalAppMotion
 import org.iseroff.flowssh.ui.theme.StatusOffline
 import org.iseroff.flowssh.ui.theme.StatusOnline
+import org.iseroff.flowssh.ui.theme.TerminalFontFamily
+
+private val HOSTS_HEADER_EXPANDED_HEIGHT = 225.dp
+private val HOSTS_HEADER_COLLAPSED_HEIGHT = 64.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,9 +102,11 @@ fun HostsScreen(
     onHostSelected: (Long) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var topMenuExpanded by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val motion = LocalAppMotion.current
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collect { message ->
@@ -87,104 +114,69 @@ fun HostsScreen(
         }
     }
 
-    val createExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri == null) {
-            viewModel.clearPendingExport()
-            return@rememberLauncherForActivityResult
-        }
-        viewModel.writePendingExportTo { json ->
-            val stream = context.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("Не удалось открыть файл для записи")
-            stream.bufferedWriter().use { it.write(json) }
+    val totalCount = uiState.items.size
+    val onlineCount = uiState.items.count { it.reachability == HostReachability.ONLINE }
+    val checkingCount = uiState.items.count { it.reachability == HostReachability.CHECKING }
+
+    val heightRangePx = with(density) {
+        (HOSTS_HEADER_EXPANDED_HEIGHT - HOSTS_HEADER_COLLAPSED_HEIGHT).toPx()
+    }
+    SideEffect {
+        scrollBehavior.state.heightOffsetLimit = -heightRangePx
+    }
+
+    // Expands the collapsible header on downward swipes BEFORE PullToRefreshBox consumes the gesture.
+    val expandHeaderFirstConnection = remember(scrollBehavior) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && scrollBehavior.state.heightOffset < 0f) {
+                    val prev = scrollBehavior.state.heightOffset
+                    val next = (prev + available.y).coerceIn(scrollBehavior.state.heightOffsetLimit, 0f)
+                    val consumed = next - prev
+                    scrollBehavior.state.heightOffset = next
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
         }
     }
 
-    val openImportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val content = context.contentResolver.openInputStream(uri)
-                ?.bufferedReader()
-                ?.use { it.readText() }
-            if (content == null) {
-                viewModel.reportTransferError("Не удалось прочитать выбранный файл")
-            } else {
-                viewModel.handleImportedJson(content)
-            }
-        } catch (e: Exception) {
-            viewModel.reportTransferError(
-                "Ошибка чтения файла: ${e.localizedMessage ?: "неизвестный сбой"}"
+    val nonScrollableDispatcher = remember { NestedScrollDispatcher() }
+    val listState = rememberLazyListState()
+    val canListScroll by remember {
+        derivedStateOf {
+            uiState.items.isNotEmpty() && (listState.canScrollForward || listState.canScrollBackward)
+        }
+    }
+
+    val nonScrollableDragState = rememberDraggableState { delta ->
+        val preConsumed = nonScrollableDispatcher.dispatchPreScroll(
+            available = Offset(0f, delta),
+            source = NestedScrollSource.UserInput
+        )
+        val remaining = delta - preConsumed.y
+        if (remaining != 0f) {
+            nonScrollableDispatcher.dispatchPostScroll(
+                consumed = Offset.Zero,
+                available = Offset(0f, remaining),
+                source = NestedScrollSource.UserInput
             )
         }
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "FlowSSH",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = "Управление серверами",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::refreshAllReachability) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Проверить доступность серверов"
-                        )
-                    }
-
-                    Box {
-                        IconButton(onClick = { topMenuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Меню резервного копирования"
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = topMenuExpanded,
-                            onDismissRequest = { topMenuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Экспорт профилей") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                                },
-                                onClick = {
-                                    topMenuExpanded = false
-                                    viewModel.openExportDialog()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Импорт профилей") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Download, contentDescription = null)
-                                },
-                                onClick = {
-                                    topMenuExpanded = false
-                                    openImportLauncher.launch(
-                                        arrayOf("application/json", "text/plain", "*/*")
-                                    )
-                                }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+            ExpressiveCollapsibleHostsHeader(
+                scrollBehavior = scrollBehavior,
+                heightRangePx = heightRangePx,
+                totalCount = totalCount,
+                onlineCount = onlineCount,
+                checkingCount = checkingCount,
+                onRefreshClick = viewModel::refreshAllReachability,
+                headerColorSpec = motion.effectsColorSpring
             )
         },
         floatingActionButton = {
@@ -205,35 +197,55 @@ fun HostsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (uiState.items.isEmpty()) {
-                EmptyHostsPlaceholder(
-                    onAddClick = viewModel::openAddEditor,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 12.dp,
-                        bottom = 96.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = uiState.items,
-                        key = { it.profile.id }
-                    ) { item ->
-                        HostCard(
-                            item = item,
-                            onClick = { onHostSelected(item.profile.id) },
-                            onEdit = { viewModel.openEditEditor(item.profile) },
-                            onCheckReachability = { viewModel.checkSingleHost(item.profile) },
-                            onDelete = { viewModel.requestDelete(item.profile) }
-                        )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(expandHeaderFirstConnection, nonScrollableDispatcher)
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        enabled = !canListScroll,
+                        state = nonScrollableDragState,
+                        onDragStopped = { velocity ->
+                            coroutineScope.launch {
+                                nonScrollableDispatcher.dispatchPostFling(
+                                    consumed = Velocity.Zero,
+                                    available = Velocity(0f, velocity)
+                                )
+                            }
+                        }
+                    )
+            ) {
+                if (uiState.items.isEmpty()) {
+                    EmptyHostsPlaceholder(
+                        onAddClick = viewModel::openAddEditor,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 12.dp,
+                            bottom = 96.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = uiState.items,
+                            key = { it.profile.id }
+                        ) { item ->
+                            HostCard(
+                                item = item,
+                                onClick = { onHostSelected(item.profile.id) },
+                                onEdit = { viewModel.openEditEditor(item.profile) },
+                                onCheckReachability = { viewModel.checkSingleHost(item.profile) },
+                                onDelete = { viewModel.requestDelete(item.profile) }
+                            )
+                        }
                     }
                 }
             }
@@ -272,27 +284,234 @@ fun HostsScreen(
             }
         )
     }
+}
 
-    if (uiState.transferState.showExportDialog) {
-        ExportProfilesDialog(
-            isBusy = uiState.transferState.isBusy,
-            onDismiss = viewModel::dismissExportDialog,
-            onConfirm = { options ->
-                viewModel.prepareExport(options) { suggestedFileName ->
-                    createExportLauncher.launch(suggestedFileName)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpressiveCollapsibleHostsHeader(
+    scrollBehavior: TopAppBarScrollBehavior,
+    heightRangePx: Float,
+    totalCount: Int,
+    onlineCount: Int,
+    checkingCount: Int,
+    onRefreshClick: () -> Unit,
+    headerColorSpec: androidx.compose.animation.core.FiniteAnimationSpec<Color>
+) {
+    val density = LocalDensity.current
+    val currentOffsetPx = scrollBehavior.state.heightOffset.coerceIn(-heightRangePx, 0f)
+    val collapsedFraction = if (heightRangePx > 0f) {
+        (-currentOffsetPx / heightRangePx).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val currentContentHeight = with(density) {
+        (HOSTS_HEADER_EXPANDED_HEIGHT.toPx() + currentOffsetPx)
+            .coerceAtLeast(HOSTS_HEADER_COLLAPSED_HEIGHT.toPx())
+            .toDp()
+    }
+
+    val headerContainerColor by animateColorAsState(
+        targetValue = if (collapsedFraction > 0.6f) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        animationSpec = headerColorSpec,
+        label = "hosts_header_color"
+    )
+
+    val primaryShapeColor = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryShapeColor = MaterialTheme.colorScheme.tertiaryContainer
+    val secondaryShapeColor = MaterialTheme.colorScheme.secondaryContainer
+
+    val headerDragState = rememberDraggableState { delta ->
+        scrollBehavior.state.heightOffset =
+            (scrollBehavior.state.heightOffset + delta).coerceIn(-heightRangePx, 0f)
+    }
+
+    val decorAlpha = (1f - collapsedFraction * 1.25f).coerceIn(0f, 1f)
+    val expandedAlpha = (1f - collapsedFraction * 1.55f).coerceIn(0f, 1f)
+    val collapsedAlpha = ((collapsedFraction - 0.5f) / 0.5f).coerceIn(0f, 1f)
+
+    Surface(
+        color = headerContainerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = headerDragState
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .height(currentContentHeight)
+                .clipToBounds()
+        ) {
+            if (decorAlpha > 0.01f) {
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(decorAlpha)
+                ) {
+                    // Large primary expressive squircle top-right
+                    rotate(
+                        degrees = -16f,
+                        pivot = Offset(size.width * 0.86f, size.height * 0.25f)
+                    ) {
+                        drawRoundRect(
+                            color = primaryShapeColor.copy(alpha = 0.48f),
+                            topLeft = Offset(size.width * 0.66f, -24.dp.toPx()),
+                            size = Size(168.dp.toPx(), 168.dp.toPx()),
+                            cornerRadius = CornerRadius(48.dp.toPx(), 48.dp.toPx())
+                        )
+                    }
+                    // Tertiary capsule / squircle mid-right
+                    rotate(
+                        degrees = 24f,
+                        pivot = Offset(size.width * 0.62f, size.height * 0.66f)
+                    ) {
+                        drawRoundRect(
+                            color = tertiaryShapeColor.copy(alpha = 0.42f),
+                            topLeft = Offset(size.width * 0.50f, size.height * 0.40f),
+                            size = Size(104.dp.toPx(), 78.dp.toPx()),
+                            cornerRadius = CornerRadius(30.dp.toPx(), 30.dp.toPx())
+                        )
+                    }
+                    // Secondary soft circle lower-right
+                    drawCircle(
+                        color = secondaryShapeColor.copy(alpha = 0.36f),
+                        radius = 44.dp.toPx(),
+                        center = Offset(size.width * 0.90f, size.height * 0.78f)
+                    )
+                    // Subtle small accent circle upper-mid
+                    drawCircle(
+                        color = primaryShapeColor.copy(alpha = 0.26f),
+                        radius = 18.dp.toPx(),
+                        center = Offset(size.width * 0.48f, size.height * 0.20f)
+                    )
                 }
             }
-        )
+
+            // Collapsed 64.dp bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HOSTS_HEADER_COLLAPSED_HEIGHT)
+                    .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "FlowSSH",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.alpha(collapsedAlpha)
+                )
+
+                IconButton(onClick = onRefreshClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Проверить доступность серверов"
+                    )
+                }
+            }
+
+            // Expanded expressive hero content
+            if (expandedAlpha > 0.01f) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+                        .alpha(expandedAlpha),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "FlowSSH",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = 42.sp,
+                            lineHeight = 46.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "Управление Linux-серверами",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    HostsSummaryPill(
+                        totalCount = totalCount,
+                        onlineCount = onlineCount,
+                        checkingCount = checkingCount
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostsSummaryPill(
+    totalCount: Int,
+    onlineCount: Int,
+    checkingCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val label = when {
+        totalCount == 0 -> "Нет серверов"
+        onlineCount > 0 -> "${pluralizeServers(totalCount)} · Онлайн: $onlineCount"
+        checkingCount > 0 -> "${pluralizeServers(totalCount)} · Проверка..."
+        else -> pluralizeServers(totalCount)
     }
 
-    if (uiState.transferState.pendingEncryptedImportJson != null) {
-        ImportPasswordDialog(
-            errorMessage = uiState.transferState.importPasswordError,
-            isBusy = uiState.transferState.isBusy,
-            onDismiss = viewModel::dismissEncryptedImportDialog,
-            onConfirm = viewModel::confirmEncryptedImport
-        )
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (onlineCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(StatusOnline)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
+}
+
+private fun pluralizeServers(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    val word = when {
+        mod100 in 11..14 -> "серверов"
+        mod10 == 1 -> "сервер"
+        mod10 in 2..4 -> "сервера"
+        else -> "серверов"
+    }
+    return "$count $word"
 }
 
 @Composable
@@ -373,7 +592,7 @@ private fun HostCard(
                     Text(
                         text = "${profile.username}@${profile.host}:${profile.port}",
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = TerminalFontFamily
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

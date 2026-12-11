@@ -164,6 +164,7 @@ class HostsViewModel(
     fun openAddEditor() {
         editorState.value = HostEditorState(
             isVisible = true,
+            username = "root",
             initialCreatedAt = System.currentTimeMillis()
         )
     }
@@ -216,7 +217,6 @@ class HostsViewModel(
         val isEditing = state.editingHostId != null
 
         val error = when {
-            name.isEmpty() -> "Укажите название сервера"
             host.isEmpty() -> "Укажите хост или IP-адрес"
             port == null || port !in 1..65535 -> "Порт должен быть от 1 до 65535"
             username.isEmpty() -> "Укажите имя пользователя (логин)"
@@ -232,13 +232,14 @@ class HostsViewModel(
             return
         }
 
+        val resolvedName = name.ifEmpty { host }
         val checkedPort = port!!
         viewModelScope.launch {
             editorState.update { it.copy(isSaving = true, validationError = null) }
 
             val profile = HostProfile(
                 id = state.editingHostId ?: 0L,
-                name = name,
+                name = resolvedName,
                 host = host,
                 port = checkedPort,
                 username = username,

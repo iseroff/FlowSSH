@@ -26,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,6 +34,7 @@ import org.iseroff.flowssh.ui.dashboard.ServerDashboardScreen
 import org.iseroff.flowssh.ui.dashboard.ServerDashboardViewModel
 import org.iseroff.flowssh.ui.terminal.TerminalScreen
 import org.iseroff.flowssh.ui.terminal.TerminalViewModel
+import org.iseroff.flowssh.ui.theme.TerminalFontFamily
 
 private enum class ServerTab(val label: String) {
     DASHBOARD("Дашборд"),
@@ -64,7 +64,9 @@ fun ServerWorkspaceScreen(
             hostId = hostId,
             hostRepository = appContainer.hostRepository,
             terminalRepository = appContainer.terminalRepository,
-            commandHistoryRepository = appContainer.commandHistoryRepository
+            commandHistoryRepository = appContainer.commandHistoryRepository,
+            initialFontSizeSp = appContainer.settingsRepository.settings.value
+                .defaultTerminalFontSizeSp.toFloat()
         )
     )
 
@@ -95,7 +97,7 @@ fun ServerWorkspaceScreen(
                             Text(
                                 text = "${host.username}@${host.host}:${host.port}",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace
+                                    fontFamily = TerminalFontFamily
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

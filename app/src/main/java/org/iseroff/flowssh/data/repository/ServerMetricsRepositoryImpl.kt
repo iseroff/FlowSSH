@@ -116,6 +116,23 @@ class ServerMetricsRepositoryImpl(
         )
     }
 
+    override suspend fun fetchContainerLogs(
+        host: HostProfile,
+        credentials: HostCredentials,
+        engine: ContainerEngine,
+        container: ContainerInfo,
+        tailLines: Int
+    ): Result<CommandExecutionResult> {
+        val quotedId = ServicesAndContainersParser.shellSingleQuote(container.id)
+        val cmd = "${engine.binary} logs --tail $tailLines $quotedId"
+        return runExecCommand(
+            host = host,
+            credentials = credentials,
+            title = "Логи: ${container.name}",
+            commandText = cmd
+        )
+    }
+
     private suspend fun runExecCommand(
         host: HostProfile,
         credentials: HostCredentials,

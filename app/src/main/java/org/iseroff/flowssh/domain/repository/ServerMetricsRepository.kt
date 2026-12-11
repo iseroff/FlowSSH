@@ -44,4 +44,12 @@ interface ServerMetricsRepository {
         service: SystemdServiceInfo,
         lines: Int = 30
     ): Result<CommandExecutionResult>
+
+    suspend fun fetchContainerLogs(
+        host: HostProfile,
+        credentials: HostCredentials,
+        engine: ContainerEngine,
+        container: ContainerInfo,
+        tailLines: Int = 50
+    ): Result<CommandExecutionResult>
 }

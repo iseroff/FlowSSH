@@ -327,6 +327,45 @@ class ServerDashboardViewModel(
         }
     }
 
+    fun openContainerLogs(engine: ContainerEngine, container: ContainerInfo) {
+        val displayCommand = QuickCommand(
+            title = "Логи: ${container.name}",
+            command = "${engine.binary} logs --tail 50 ${container.id}"
+        )
+        viewModelScope.launch {
+            commandSheetState.value = CommandSheetState.Running(displayCommand)
+            val host = hostRepository.getHost(hostId)
+            if (host == null) {
+                commandSheetState.value = CommandSheetState.Error(
+                    command = displayCommand,
+                    error = SshConnectionError(
+                        userMessage = "Профиль сервера не найден",
+                        technicalCode = "HOST_NOT_FOUND"
+                    )
+                )
+                return@launch
+            }
+            val credentials = hostRepository.getCredentials(hostId)
+            val result = serverMetricsRepository.fetchContainerLogs(
+                host = host,
+                credentials = credentials,
+                engine = engine,
+                container = container
+            )
+            result.onSuccess { executionResult ->
+                commandSheetState.value = CommandSheetState.Result(executionResult)
+            }.onFailure { error ->
+                commandSheetState.value = CommandSheetState.Error(
+                    command = displayCommand,
+                    error = SshConnectionError.fromThrowable(
+                        throwable = error,
+                        fallbackMessage = "Не удалось загрузить логи контейнера"
+                    )
+                )
+            }
+        }
+    }
+
     private fun formatExecError(result: CommandExecutionResult): String {
         val detail = result.stderr.trim().ifEmpty { result.stdout.trim() }
         val lower = detail.lowercase()

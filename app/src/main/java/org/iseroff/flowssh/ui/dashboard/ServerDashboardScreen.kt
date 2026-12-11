@@ -157,7 +157,8 @@ fun ServerDashboardScreen(
                         ContainersSectionCard(
                             status = containersStatus,
                             busyTargetKey = uiState.busyTargetKey,
-                            onAction = viewModel::requestContainerAction
+                            onAction = viewModel::requestContainerAction,
+                            onViewLogs = viewModel::openContainerLogs
                         )
                     }
                 }

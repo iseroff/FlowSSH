@@ -7,6 +7,7 @@ import org.iseroff.flowssh.data.repository.HostRepositoryImpl
 import org.iseroff.flowssh.data.repository.ProfileTransferRepositoryImpl
 import org.iseroff.flowssh.data.repository.QuickCommandRepositoryImpl
 import org.iseroff.flowssh.data.repository.ServerMetricsRepositoryImpl
+import org.iseroff.flowssh.data.repository.SettingsRepositoryImpl
 import org.iseroff.flowssh.data.repository.TerminalRepositoryImpl
 import org.iseroff.flowssh.data.security.CredentialStore
 import org.iseroff.flowssh.data.security.EncryptedCredentialStore
@@ -18,6 +19,7 @@ import org.iseroff.flowssh.domain.repository.HostRepository
 import org.iseroff.flowssh.domain.repository.ProfileTransferRepository
 import org.iseroff.flowssh.domain.repository.QuickCommandRepository
 import org.iseroff.flowssh.domain.repository.ServerMetricsRepository
+import org.iseroff.flowssh.domain.repository.SettingsRepository
 import org.iseroff.flowssh.domain.repository.TerminalRepository
 
 class AppContainer(context: Context) {
@@ -75,5 +77,9 @@ class AppContainer(context: Context) {
             hostRepository = hostRepository,
             quickCommandRepository = quickCommandRepository
         )
+    }
+
+    val settingsRepository: SettingsRepository by lazy {
+        SettingsRepositoryImpl(context)
     }
 }

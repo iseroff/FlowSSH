@@ -5,25 +5,39 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.iseroff.flowssh.data.ssh.AnsiTextParser
+import org.iseroff.flowssh.domain.model.CommandHistoryItem
 import org.iseroff.flowssh.domain.model.InteractiveSshSession
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
+import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
 import org.iseroff.flowssh.domain.repository.TerminalRepository
+
+enum class HistoryFilter {
+    CURRENT_SERVER,
+    ALL_SERVERS
+}
 
 data class TerminalUiState(
     val connectionState: TerminalConnectionState = TerminalConnectionState.DISCONNECTED,
     val errorMessage: String? = null,
     val renderedOutput: AnnotatedString = AnnotatedString(""),
     val commandInput: String = "",
-    val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP
+    val fontSizeSp: Float = DEFAULT_FONT_SIZE_SP,
+    val isHistorySheetVisible: Boolean = false,
+    val historyQuery: String = "",
+    val historyFilter: HistoryFilter = HistoryFilter.CURRENT_SERVER,
+    val historyItems: List<CommandHistoryItem> = emptyList()
 ) {
     companion object {
         const val DEFAULT_FONT_SIZE_SP = 11.5f
@@ -32,14 +46,19 @@ data class TerminalUiState(
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TerminalViewModel(
     private val hostId: Long,
     private val hostRepository: HostRepository,
-    private val terminalRepository: TerminalRepository
+    private val terminalRepository: TerminalRepository,
+    private val commandHistoryRepository: CommandHistoryRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TerminalUiState())
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
+
+    private val historyQueryFlow = MutableStateFlow("")
+    private val historyFilterFlow = MutableStateFlow(HistoryFilter.CURRENT_SERVER)
 
     private val rawBuffer = StringBuilder()
     private var activeSession: InteractiveSshSession? = null
@@ -55,7 +74,25 @@ class TerminalViewModel(
     private var ptyHeightPx: Int = DEFAULT_PTY_ROWS * 16
 
     init {
+        observeCommandHistory()
         connect()
+    }
+
+    private fun observeCommandHistory() {
+        viewModelScope.launch {
+            combine(historyQueryFlow, historyFilterFlow) { query, filter ->
+                query to filter
+            }.flatMapLatest { (query, filter) ->
+                when (filter) {
+                    HistoryFilter.CURRENT_SERVER ->
+                        commandHistoryRepository.observeForServer(hostId, query)
+                    HistoryFilter.ALL_SERVERS ->
+                        commandHistoryRepository.observePopularAll(query)
+                }
+            }.collect { items ->
+                _uiState.update { it.copy(historyItems = items) }
+            }
+        }
     }
 
     fun connect() {
@@ -238,6 +275,63 @@ class TerminalViewModel(
         _uiState.update { it.copy(commandInput = "") }
         viewModelScope.launch {
             session.sendText("$text\r")
+            if (text.trim().length >= 2) {
+                runCatching { commandHistoryRepository.recordCommand(hostId, text) }
+            }
+        }
+    }
+
+    fun openHistorySheet() {
+        _uiState.update { it.copy(isHistorySheetVisible = true) }
+    }
+
+    fun dismissHistorySheet() {
+        _uiState.update { it.copy(isHistorySheetVisible = false) }
+    }
+
+    fun updateHistoryQuery(query: String) {
+        historyQueryFlow.value = query
+        _uiState.update { it.copy(historyQuery = query) }
+    }
+
+    fun selectHistoryFilter(filter: HistoryFilter) {
+        historyFilterFlow.value = filter
+        _uiState.update { it.copy(historyFilter = filter) }
+    }
+
+    fun selectHistoryCommand(command: String) {
+        _uiState.update { state ->
+            val updatedInput = if (state.connectionState == TerminalConnectionState.CONNECTED) {
+                command
+            } else {
+                state.commandInput
+            }
+            state.copy(
+                commandInput = updatedInput,
+                isHistorySheetVisible = false
+            )
+        }
+    }
+
+    fun deleteHistoryItem(item: CommandHistoryItem) {
+        val currentFilter = _uiState.value.historyFilter
+        viewModelScope.launch {
+            if (currentFilter == HistoryFilter.ALL_SERVERS) {
+                commandHistoryRepository.deleteByCommand(item.command)
+            } else {
+                commandHistoryRepository.deleteById(item.id)
+            }
+        }
+    }
+
+    fun clearHistory() {
+        val currentFilter = _uiState.value.historyFilter
+        viewModelScope.launch {
+            if (currentFilter == HistoryFilter.ALL_SERVERS) {
+                commandHistoryRepository.clearAll()
+            } else {
+                commandHistoryRepository.clearForServer(hostId)
+            }
         }
     }
 
@@ -315,14 +409,16 @@ class TerminalViewModel(
     class Factory(
         private val hostId: Long,
         private val hostRepository: HostRepository,
-        private val terminalRepository: TerminalRepository
+        private val terminalRepository: TerminalRepository,
+        private val commandHistoryRepository: CommandHistoryRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return TerminalViewModel(
                 hostId = hostId,
                 hostRepository = hostRepository,
-                terminalRepository = terminalRepository
+                terminalRepository = terminalRepository,
+                commandHistoryRepository = commandHistoryRepository
             ) as T
         }
     }

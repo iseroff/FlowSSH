@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Remove
@@ -204,8 +205,19 @@ fun TerminalScreen(
                     }
 
                     IconButton(
+                        onClick = viewModel::openHistorySheet,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = "История команд",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
                         onClick = viewModel::clearTerminal,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CleaningServices,
@@ -384,5 +396,19 @@ fun TerminalScreen(
                 )
             }
         }
+    }
+
+    if (uiState.isHistorySheetVisible) {
+        CommandHistorySheet(
+            items = uiState.historyItems,
+            query = uiState.historyQuery,
+            filter = uiState.historyFilter,
+            onQueryChange = viewModel::updateHistoryQuery,
+            onFilterChange = viewModel::selectHistoryFilter,
+            onSelectCommand = viewModel::selectHistoryCommand,
+            onDeleteItem = viewModel::deleteHistoryItem,
+            onClearHistory = viewModel::clearHistory,
+            onDismiss = viewModel::dismissHistorySheet
+        )
     }
 }

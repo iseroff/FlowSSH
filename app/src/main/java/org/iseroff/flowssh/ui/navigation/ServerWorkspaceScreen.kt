@@ -62,7 +62,8 @@ fun ServerWorkspaceScreen(
         factory = TerminalViewModel.Factory(
             hostId = hostId,
             hostRepository = appContainer.hostRepository,
-            terminalRepository = appContainer.terminalRepository
+            terminalRepository = appContainer.terminalRepository,
+            commandHistoryRepository = appContainer.commandHistoryRepository
         )
     )
 

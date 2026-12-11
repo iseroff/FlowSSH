@@ -2,6 +2,7 @@ package org.iseroff.flowssh.di
 
 import android.content.Context
 import org.iseroff.flowssh.data.local.FlowSshDatabase
+import org.iseroff.flowssh.data.repository.CommandHistoryRepositoryImpl
 import org.iseroff.flowssh.data.repository.HostRepositoryImpl
 import org.iseroff.flowssh.data.repository.QuickCommandRepositoryImpl
 import org.iseroff.flowssh.data.repository.ServerMetricsRepositoryImpl
@@ -11,6 +12,7 @@ import org.iseroff.flowssh.data.security.EncryptedCredentialStore
 import org.iseroff.flowssh.data.ssh.JschSshClient
 import org.iseroff.flowssh.data.ssh.SshClient
 import org.iseroff.flowssh.data.ssh.TcpReachabilityProbe
+import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
 import org.iseroff.flowssh.domain.repository.QuickCommandRepository
 import org.iseroff.flowssh.domain.repository.ServerMetricsRepository
@@ -57,6 +59,12 @@ class AppContainer(context: Context) {
     val terminalRepository: TerminalRepository by lazy {
         TerminalRepositoryImpl(
             sshClient = sshClient
+        )
+    }
+
+    val commandHistoryRepository: CommandHistoryRepository by lazy {
+        CommandHistoryRepositoryImpl(
+            commandHistoryDao = database.commandHistoryDao()
         )
     }
 }

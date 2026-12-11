@@ -1,6 +1,6 @@
 # FlowSSH
 
-![Version](https://img.shields.io/badge/version-0.1.1-blue)
+![Version](https://img.shields.io/badge/version-0.2.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-purple)
 
@@ -13,7 +13,7 @@
 ## Установка
 
 Скачайте актуальный подписанный APK со страницы [Releases](https://github.com/iseroff/FlowSSH/releases/latest):
-- **[FlowSSH-v0.1.2.apk](https://github.com/iseroff/FlowSSH/releases/download/v0.1.2/FlowSSH-v0.1.2.apk)** (Android 8.0+ / API 26+)
+- **[FlowSSH-v0.2.0.apk](https://github.com/iseroff/FlowSSH/releases/download/v0.2.0/FlowSSH-v0.2.0.apk)** (Android 8.0+ / API 26+)
 
 
 ---

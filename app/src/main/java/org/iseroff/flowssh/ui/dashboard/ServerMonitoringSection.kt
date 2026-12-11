@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,12 +62,14 @@ import org.iseroff.flowssh.ui.theme.MonospaceBodyStyle
 import org.iseroff.flowssh.ui.theme.StatusOffline
 import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.StatusWarning
+import org.iseroff.flowssh.ui.theme.TerminalFontFamily
 
 @Composable
 fun ContainersSectionCard(
     status: ContainersStatus,
     busyTargetKey: String?,
-    onAction: (ContainerEngine, ContainerInfo, ContainerAction) -> Unit
+    onAction: (ContainerEngine, ContainerInfo, ContainerAction) -> Unit,
+    onViewLogs: (ContainerEngine, ContainerInfo) -> Unit
 ) {
     ElevatedCard(
         shape = RoundedCornerShape(20.dp),
@@ -190,7 +191,8 @@ fun ContainersSectionCard(
                                 ContainerRow(
                                     container = container,
                                     isBusy = busyTargetKey == ServerDashboardViewModel.containerBusyKey(container.id),
-                                    onAction = { action -> onAction(status.engine, container, action) }
+                                    onAction = { action -> onAction(status.engine, container, action) },
+                                    onViewLogs = { onViewLogs(status.engine, container) }
                                 )
                             }
                         }
@@ -205,7 +207,8 @@ fun ContainersSectionCard(
 private fun ContainerRow(
     container: ContainerInfo,
     isBusy: Boolean,
-    onAction: (ContainerAction) -> Unit
+    onAction: (ContainerAction) -> Unit,
+    onViewLogs: () -> Unit
 ) {
     var menuExpanded by remember(container.id) { mutableStateOf(false) }
 
@@ -263,6 +266,18 @@ private fun ContainerRow(
                 strokeWidth = 2.dp
             )
         } else {
+            IconButton(
+                onClick = onViewLogs,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Description,
+                    contentDescription = "Логи контейнера ${container.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
@@ -587,7 +602,7 @@ private fun SystemdServiceRow(
                 Text(
                     text = service.unitName,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = TerminalFontFamily
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

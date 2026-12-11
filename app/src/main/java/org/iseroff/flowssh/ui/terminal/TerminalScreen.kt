@@ -53,7 +53,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -61,11 +60,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
 import org.iseroff.flowssh.ui.components.ConnectionErrorCard
+import org.iseroff.flowssh.ui.theme.LocalAppSettings
 import org.iseroff.flowssh.ui.theme.MonospaceBodyStyle
 import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.StatusWarning
-import org.iseroff.flowssh.ui.theme.TerminalBackground
-import org.iseroff.flowssh.ui.theme.TerminalForeground
+import org.iseroff.flowssh.ui.theme.TerminalFontFamily
+import org.iseroff.flowssh.ui.theme.terminalPaletteFor
 import kotlin.math.roundToInt
 
 private data class TerminalAccessoryKey(
@@ -84,6 +84,8 @@ fun TerminalScreen(
     val horizontalScrollState = rememberScrollState()
     val density = LocalDensity.current
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val appSettings = LocalAppSettings.current
+    val terminalPalette = terminalPaletteFor(appSettings.terminalTheme)
 
     LaunchedEffect(uiState.renderedOutput.text.length) {
         verticalScrollState.animateScrollTo(verticalScrollState.maxValue)
@@ -254,7 +256,7 @@ fun TerminalScreen(
 
         // Terminal output viewport with both vertical and horizontal scroll
         Surface(
-            color = TerminalBackground,
+            color = terminalPalette.background,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -280,7 +282,7 @@ fun TerminalScreen(
                                 fontSize = uiState.fontSizeSp.sp,
                                 lineHeight = (uiState.fontSizeSp * 1.35f).sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = terminalPalette.muted
                         )
                     } else {
                         Text(
@@ -290,7 +292,7 @@ fun TerminalScreen(
                                 fontSize = uiState.fontSizeSp.sp,
                                 lineHeight = (uiState.fontSizeSp * 1.35f).sp
                             ),
-                            color = TerminalForeground
+                            color = terminalPalette.foreground
                         )
                     }
                 }
@@ -321,7 +323,7 @@ fun TerminalScreen(
                         Text(
                             text = key.label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = TerminalFontFamily
                             ),
                             color = if (key.isDanger) {
                                 MaterialTheme.colorScheme.onErrorContainer

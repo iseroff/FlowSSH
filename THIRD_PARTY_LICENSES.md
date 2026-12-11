@@ -1,10 +1,14 @@
 # Third-Party Licenses
 
-FlowSSH uses the [`mwiede/jsch`](https://github.com/mwiede/jsch) library, which includes the following components and license notices:
+FlowSSH uses the following open-source libraries and fonts:
 
 ---
 
-## 1. JSch (BSD 3-Clause License)
+## 1. mwiede/jsch (`com.github.mwiede:jsch`)
+
+FlowSSH uses the [`mwiede/jsch`](https://github.com/mwiede/jsch) library, which includes the following components and license notices:
+
+### 1.1. JSch (BSD 3-Clause License)
 
 ```text
 JSch 0.0.* were released under the GNU LGPL license. Later, we have switched
@@ -39,9 +43,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
----
-
-## 2. JZlib (BSD 3-Clause License)
+### 1.2. JZlib (BSD 3-Clause License)
 
 ```text
 JZlib 0.0.* were released under the GNU LGPL license. Later, we have switched
@@ -75,9 +77,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
----
-
-## 3. jBCrypt (ISC License)
+### 1.3. jBCrypt (ISC License)
 
 ```text
 jBCrypt is subject to the following license:
@@ -98,3 +98,71 @@ jBCrypt is subject to the following license:
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 ```
+
+---
+
+## 2. Bouncy Castle Crypto API (`org.bouncycastle:bcprov-jdk18on`)
+
+Copyright (c) 2000-2024 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
+
+Licensed under the Bouncy Castle License (MIT X Consortium-style license):
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 3. AndroidX, Jetpack Compose, Room & Material Components
+
+Used dependencies:
+- `androidx.core:core-ktx`
+- `androidx.appcompat:appcompat`
+- `com.google.android.material:material`
+- `androidx.activity:activity-compose`
+- `androidx.lifecycle:lifecycle-runtime-ktx`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-compose`
+- `androidx.compose.ui`, `ui-graphics`, `ui-tooling-preview`, `material3`, `material-icons-extended`
+- `androidx.navigation:navigation-compose`
+- `androidx.room:room-runtime`, `room-ktx`
+- `androidx.security:security-crypto`
+
+Licensed under the **Apache License, Version 2.0**:
+https://www.apache.org/licenses/LICENSE-2.0
+
+---
+
+## 4. Kotlinx Coroutines (`org.jetbrains.kotlinx:kotlinx-coroutines-android`)
+
+Copyright (c) 2016-2025 JetBrains s.r.o.
+
+Licensed under the **Apache License, Version 2.0**:
+https://www.apache.org/licenses/LICENSE-2.0
+
+---
+
+## 5. Bundled Fonts
+
+### 5.1. Manrope
+Copyright 2018 The Manrope Project Authors (https://github.com/sharanda/manrope)
+
+### 5.2. JetBrains Mono
+Copyright 2020 JetBrains s.r.o. (https://github.com/JetBrains/JetBrainsMono)
+
+Both fonts are licensed under the **SIL Open Font License, Version 1.1 (OFL-1.1)**:
+https://scripts.sil.org/OFL

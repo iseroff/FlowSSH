@@ -37,12 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.iseroff.flowssh.domain.model.SshConnectionError
+import org.iseroff.flowssh.ui.theme.TerminalFontFamily
 
 @Composable
 fun ConnectionErrorCard(
@@ -130,7 +130,7 @@ fun ConnectionErrorCard(
                         Text(
                             text = error.technicalCode,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = TerminalFontFamily,
                                 fontSize = 11.sp
                             ),
                             color = MaterialTheme.colorScheme.onErrorContainer,
@@ -187,7 +187,7 @@ fun ConnectionErrorCard(
                         Text(
                             text = error.rawDetails,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = TerminalFontFamily,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
                             ),

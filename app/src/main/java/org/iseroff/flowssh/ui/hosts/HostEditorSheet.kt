@@ -40,15 +40,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import org.iseroff.flowssh.domain.model.AuthType
@@ -67,6 +71,22 @@ fun HostEditorSheet(
     var showPassword by remember(state.editingHostId) { mutableStateOf(false) }
     var showPassphrase by remember(state.editingHostId) { mutableStateOf(false) }
     var fileLoadError by remember { mutableStateOf<String?>(null) }
+
+    var usernameFieldValue by remember(state.editingHostId, state.isVisible) {
+        mutableStateOf(TextFieldValue(state.username))
+    }
+    var autoSelectedRootOnFocus by remember(state.editingHostId, state.isVisible) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(state.username) {
+        if (usernameFieldValue.text != state.username) {
+            usernameFieldValue = TextFieldValue(
+                text = state.username,
+                selection = TextRange(state.username.length)
+            )
+        }
+    }
 
     val keyFilePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -109,8 +129,8 @@ fun HostEditorSheet(
             OutlinedTextField(
                 value = state.name,
                 onValueChange = { value -> onUpdate { it.copy(name = value) } },
-                label = { Text("Название") },
-                placeholder = { Text("Например: Prod API") },
+                label = { Text("Название (необязательно)") },
+                placeholder = { Text("По умолчанию — хост / IP") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
@@ -158,13 +178,29 @@ fun HostEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
-                    value = state.username,
-                    onValueChange = { value -> onUpdate { it.copy(username = value) } },
+                    value = usernameFieldValue,
+                    onValueChange = { tfv ->
+                        usernameFieldValue = tfv
+                        onUpdate { it.copy(username = tfv.text) }
+                    },
                     label = { Text("Логин") },
                     placeholder = { Text("root") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused &&
+                                !autoSelectedRootOnFocus &&
+                                state.editingHostId == null &&
+                                usernameFieldValue.text == "root"
+                            ) {
+                                autoSelectedRootOnFocus = true
+                                usernameFieldValue = usernameFieldValue.copy(
+                                    selection = TextRange(0, usernameFieldValue.text.length)
+                                )
+                            }
+                        },
                     shape = RoundedCornerShape(14.dp)
                 )
 

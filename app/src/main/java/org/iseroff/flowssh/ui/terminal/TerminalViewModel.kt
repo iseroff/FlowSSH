@@ -55,10 +55,18 @@ class TerminalViewModel(
     private val hostId: Long,
     private val hostRepository: HostRepository,
     private val terminalRepository: TerminalRepository,
-    private val commandHistoryRepository: CommandHistoryRepository
+    private val commandHistoryRepository: CommandHistoryRepository,
+    initialFontSizeSp: Float = TerminalUiState.DEFAULT_FONT_SIZE_SP
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TerminalUiState())
+    private val _uiState = MutableStateFlow(
+        TerminalUiState(
+            fontSizeSp = initialFontSizeSp.coerceIn(
+                TerminalUiState.MIN_FONT_SIZE_SP,
+                TerminalUiState.MAX_FONT_SIZE_SP
+            )
+        )
+    )
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
 
     private val historyQueryFlow = MutableStateFlow("")
@@ -435,7 +443,8 @@ class TerminalViewModel(
         private val hostId: Long,
         private val hostRepository: HostRepository,
         private val terminalRepository: TerminalRepository,
-        private val commandHistoryRepository: CommandHistoryRepository
+        private val commandHistoryRepository: CommandHistoryRepository,
+        private val initialFontSizeSp: Float = TerminalUiState.DEFAULT_FONT_SIZE_SP
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -443,7 +452,8 @@ class TerminalViewModel(
                 hostId = hostId,
                 hostRepository = hostRepository,
                 terminalRepository = terminalRepository,
-                commandHistoryRepository = commandHistoryRepository
+                commandHistoryRepository = commandHistoryRepository,
+                initialFontSizeSp = initialFontSizeSp
             ) as T
         }
     }

@@ -19,13 +19,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,13 +39,16 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.iseroff.flowssh.ui.components.ConnectionErrorCard
 import org.iseroff.flowssh.ui.theme.MonospaceBodyStyle
@@ -62,6 +68,7 @@ fun CommandOutputBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
+    var outputFontSizeSp by rememberSaveable { mutableFloatStateOf(DEFAULT_OUTPUT_FONT_SIZE_SP) }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -141,33 +148,81 @@ fun CommandOutputBottomSheet(
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = (if (isSuccess) StatusOnline else StatusOffline).copy(alpha = 0.16f)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Код выхода: ${result.exitCode}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSuccess) StatusOnline else StatusOffline,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = (if (isSuccess) StatusOnline else StatusOffline).copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "Код выхода: ${result.exitCode}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSuccess) StatusOnline else StatusOffline,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Text(
+                                    text = "${result.durationMs} мс",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
-                            Text(
-                                text = "${result.durationMs} мс",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        outputFontSizeSp = (outputFontSizeSp - 1f)
+                                            .coerceAtLeast(MIN_OUTPUT_FONT_SIZE_SP)
+                                    },
+                                    enabled = outputFontSizeSp > MIN_OUTPUT_FONT_SIZE_SP,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Уменьшить шрифт вывода",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        outputFontSizeSp = (outputFontSizeSp + 1f)
+                                            .coerceAtMost(MAX_OUTPUT_FONT_SIZE_SP)
+                                    },
+                                    enabled = outputFontSizeSp < MAX_OUTPUT_FONT_SIZE_SP,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Увеличить шрифт вывода",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
+
+                    val outputTextStyle = MonospaceBodyStyle.copy(
+                        fontSize = outputFontSizeSp.sp,
+                        lineHeight = (outputFontSizeSp * 1.38f).sp
+                    )
 
                     Surface(
                         color = TerminalBackground,
@@ -190,7 +245,7 @@ fun CommandOutputBottomSheet(
                                 if (stdoutTrimmed.isNotEmpty()) {
                                     Text(
                                         text = stdoutTrimmed,
-                                        style = MonospaceBodyStyle,
+                                        style = outputTextStyle,
                                         color = TerminalForeground
                                     )
                                 }
@@ -211,7 +266,7 @@ fun CommandOutputBottomSheet(
                                             )
                                             Text(
                                                 text = stderrTrimmed,
-                                                style = MonospaceBodyStyle,
+                                                style = outputTextStyle,
                                                 color = StatusOffline
                                             )
                                         }
@@ -221,7 +276,7 @@ fun CommandOutputBottomSheet(
                                 if (stdoutTrimmed.isEmpty() && stderrTrimmed.isEmpty()) {
                                     Text(
                                         text = "(Вывод отсутствует)",
-                                        style = MonospaceBodyStyle,
+                                        style = outputTextStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -276,3 +331,7 @@ private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("FlowSSH Output", text))
 }
+
+private const val DEFAULT_OUTPUT_FONT_SIZE_SP = 12f
+private const val MIN_OUTPUT_FONT_SIZE_SP = 8f
+private const val MAX_OUTPUT_FONT_SIZE_SP = 22f

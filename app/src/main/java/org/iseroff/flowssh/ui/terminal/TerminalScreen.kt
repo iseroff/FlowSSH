@@ -1,6 +1,7 @@
 package org.iseroff.flowssh.ui.terminal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,8 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.iseroff.flowssh.domain.model.TerminalConnectionState
 import org.iseroff.flowssh.ui.components.ConnectionErrorCard
 import org.iseroff.flowssh.ui.theme.LocalAppSettings
+import org.iseroff.flowssh.ui.theme.LocalHapticsEnabled
 import org.iseroff.flowssh.ui.theme.MonospaceBodyStyle
 import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.StatusWarning
@@ -86,6 +94,10 @@ fun TerminalScreen(
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val appSettings = LocalAppSettings.current
     val terminalPalette = terminalPaletteFor(appSettings.terminalTheme)
+    val commandInputFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(uiState.renderedOutput.text.length) {
         verticalScrollState.animateScrollTo(verticalScrollState.maxValue)
@@ -262,6 +274,19 @@ fun TerminalScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .onSizeChanged { viewportSize = it }
+                .pointerInput(isConnected, hapticsEnabled) {
+                    detectTapGestures(
+                        onTap = {
+                            if (isConnected) {
+                                if (hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                commandInputFocusRequester.requestFocus()
+                                keyboardController?.show()
+                            }
+                        }
+                    )
+                }
         ) {
             SelectionContainer {
                 Box(
@@ -362,7 +387,9 @@ fun TerminalScreen(
                     onSend = { viewModel.submitCommand() }
                 ),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(commandInputFocusRequester)
             )
 
             FilledIconButton(

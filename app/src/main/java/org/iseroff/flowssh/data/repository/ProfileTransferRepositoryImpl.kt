@@ -1,6 +1,7 @@
 package org.iseroff.flowssh.data.repository
 
 import org.iseroff.flowssh.data.backup.ProfileBackupSerializer
+import org.iseroff.flowssh.data.diagnostics.AppLogger
 import org.iseroff.flowssh.domain.model.BackupInspectResult
 import org.iseroff.flowssh.domain.model.DuplicatePolicy
 import org.iseroff.flowssh.domain.model.ExportOptions
@@ -68,7 +69,13 @@ class ProfileTransferRepositoryImpl(
             }
 
             val json = serializer.encode(payload, masterPassword = masterPassword)
+            AppLogger.i(
+                "Backup",
+                "Exported ${exportedProfiles.size} profiles (includeSecrets=${options.includeSecrets}, encrypted=${masterPassword != null})"
+            )
             json to exportedProfiles.size
+        }.onFailure { err ->
+            AppLogger.e("Backup", "Profile export failed", err)
         }
 
     override fun inspectBackup(rawJson: String): Result<BackupInspectResult> =
@@ -135,11 +142,17 @@ class ProfileTransferRepositoryImpl(
             }
         }
 
+        AppLogger.i(
+            "Backup",
+            "Import finished: imported=$importedCount updated=$updatedCount skipped=$skippedDuplicates"
+        )
         ProfileImportResult(
             importedCount = importedCount,
             updatedCount = updatedCount,
             skippedDuplicates = skippedDuplicates
         )
+    }.onFailure { err ->
+        AppLogger.e("Backup", "Profile import failed", err)
     }
 
     private suspend fun saveNonDuplicateQuickCommands(

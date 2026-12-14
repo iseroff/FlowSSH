@@ -14,6 +14,7 @@ import org.iseroff.flowssh.data.security.EncryptedCredentialStore
 import org.iseroff.flowssh.data.ssh.JschSshClient
 import org.iseroff.flowssh.data.ssh.SshClient
 import org.iseroff.flowssh.data.ssh.TcpReachabilityProbe
+import org.iseroff.flowssh.data.updater.AppUpdateManager
 import org.iseroff.flowssh.domain.repository.CommandHistoryRepository
 import org.iseroff.flowssh.domain.repository.HostRepository
 import org.iseroff.flowssh.domain.repository.ProfileTransferRepository
@@ -81,5 +82,9 @@ class AppContainer(context: Context) {
 
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepositoryImpl(context)
+    }
+
+    val appUpdateManager: AppUpdateManager by lazy {
+        AppUpdateManager(context.applicationContext)
     }
 }

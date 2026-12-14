@@ -31,6 +31,17 @@ enum class TerminalTheme(val labelRu: String) {
     LIGHT("Светлая")
 }
 
+enum class AppLogLevel(
+    val priority: Int,
+    val labelRu: String,
+    val shortLabel: String
+) {
+    ERROR(4, "Только ошибки (ERROR)", "ERROR"),
+    WARN(3, "Предупреждения (WARN)", "WARN"),
+    INFO(2, "Информация (INFO)", "INFO"),
+    DEBUG(1, "Отладка и SSH-протокол (DEBUG)", "DEBUG")
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
@@ -38,7 +49,9 @@ data class AppSettings(
     val motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
     val hapticsEnabled: Boolean = true,
     val terminalTheme: TerminalTheme = TerminalTheme.FLOW_DARK,
-    val defaultTerminalFontSizeSp: Int = DEFAULT_FONT_SIZE_SP
+    val defaultTerminalFontSizeSp: Int = DEFAULT_FONT_SIZE_SP,
+    val loggingEnabled: Boolean = false,
+    val logLevel: AppLogLevel = AppLogLevel.INFO
 ) {
     companion object {
         const val MIN_FONT_SIZE_SP = 8

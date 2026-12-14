@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.iseroff.flowssh.data.diagnostics.AppLogger
 import org.iseroff.flowssh.domain.model.AuthType
 import org.iseroff.flowssh.domain.model.HostCredentials
 import org.iseroff.flowssh.domain.model.HostProfile
@@ -46,6 +47,7 @@ class JschSshClient : SshClient {
         var channel: ChannelExec? = null
 
         try {
+            AppLogger.d(TAG, "Exec start on ${host.username}@${host.host}:${host.port} cmd=${command.take(120)}")
             session = createAndConnectSession(host, credentials)
             channel = (session.openChannel("exec") as ChannelExec).apply {
                 setCommand(command)
@@ -71,13 +73,19 @@ class JschSshClient : SshClient {
                 outDeferred.await() to errDeferred.await()
             }
 
+            val duration = System.currentTimeMillis() - startTime
+            AppLogger.i(
+                TAG,
+                "Exec completed on ${host.host}:${host.port} exit=${channel.exitStatus} durationMs=$duration"
+            )
             RawCommandOutput(
                 stdout = stdout,
                 stderr = stderr,
                 exitCode = channel.exitStatus,
-                durationMs = System.currentTimeMillis() - startTime
+                durationMs = duration
             )
         } catch (e: Exception) {
+            AppLogger.e(TAG, "Exec failed on ${host.username}@${host.host}:${host.port}", e)
             throw mapSshException(e, host)
         } finally {
             runCatching { channel?.disconnect() }
@@ -101,6 +109,10 @@ class JschSshClient : SshClient {
             val effectiveWidthPx = widthPx.coerceAtLeast(effectiveCols * 8)
             val effectiveHeightPx = heightPx.coerceAtLeast(effectiveRows * 16)
 
+            AppLogger.i(
+                TAG,
+                "Opening PTY shell for ${host.username}@${host.host}:${host.port} (${effectiveCols}x$effectiveRows)"
+            )
             session = createAndConnectSession(host, credentials)
             channel = (session.openChannel("shell") as ChannelShell).apply {
                 setPty(true)
@@ -125,6 +137,7 @@ class JschSshClient : SshClient {
                     effectiveHeightPx
                 )
             }
+            AppLogger.i(TAG, "PTY shell connected on ${host.host}:${host.port}")
             JschInteractiveSession(
                 session = session,
                 channel = channel,
@@ -132,6 +145,7 @@ class JschSshClient : SshClient {
                 outputStream = outputStream
             )
         } catch (e: Exception) {
+            AppLogger.e(TAG, "PTY open failed for ${host.username}@${host.host}:${host.port}", e)
             runCatching { channel?.disconnect() }
             runCatching { session?.disconnect() }
             throw mapSshException(e, host)
@@ -182,7 +196,12 @@ class JschSshClient : SshClient {
         )
         session.serverAliveInterval = 15_000
         session.serverAliveCountMax = 3
+        AppLogger.d(
+            TAG,
+            "SSH connecting to ${host.username}@${host.host}:${host.port} auth=${host.authType}"
+        )
         session.connect(CONNECT_TIMEOUT_MS)
+        AppLogger.i(TAG, "SSH connected to ${host.username}@${host.host}:${host.port}")
         return session
     }
 
@@ -234,10 +253,12 @@ class JschSshClient : SshClient {
                         }
                     }
                     if (_connectionState.value == TerminalConnectionState.CONNECTED) {
+                        AppLogger.i(TAG, "PTY stream closed normally")
                         _connectionState.value = TerminalConnectionState.DISCONNECTED
                     }
                 } catch (e: Exception) {
                     if (_connectionState.value == TerminalConnectionState.CONNECTED) {
+                        AppLogger.e(TAG, "PTY stream error", e)
                         _lastError.value = e.message ?: "Соединение разорвано"
                         _connectionState.value = TerminalConnectionState.ERROR
                     }
@@ -281,6 +302,7 @@ class JschSshClient : SshClient {
         }
 
         override fun close() {
+            AppLogger.d(TAG, "Closing PTY interactive session")
             _connectionState.value = TerminalConnectionState.DISCONNECTED
             scope.cancel()
             runCatching { inputStream.close() }
@@ -291,6 +313,7 @@ class JschSshClient : SshClient {
     }
 
     companion object {
+        private const val TAG = "SSH"
         private const val CONNECT_TIMEOUT_MS = 10_000
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Storage
@@ -61,6 +62,7 @@ fun SettingsHomeScreen(
     onOpenAppearance: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenData: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val appearanceSubtitle = buildString {
@@ -101,7 +103,21 @@ fun SettingsHomeScreen(
         )
     )
 
+    val diagnosticsSubtitle = if (settings.loggingEnabled) {
+        "Включено · ${settings.logLevel.shortLabel}"
+    } else {
+        "Выключено"
+    }
+
     val infoGroup = listOf(
+        SettingsSectionItem(
+            icon = Icons.Rounded.BugReport,
+            iconContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            iconTint = MaterialTheme.colorScheme.onSurface,
+            title = "Диагностика и логи",
+            subtitle = diagnosticsSubtitle,
+            onClick = onOpenDiagnostics
+        ),
         SettingsSectionItem(
             icon = Icons.Rounded.Info,
             iconContainerColor = MaterialTheme.colorScheme.surfaceVariant,

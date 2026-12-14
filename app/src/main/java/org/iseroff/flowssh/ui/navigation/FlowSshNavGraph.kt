@@ -31,9 +31,11 @@ import org.iseroff.flowssh.di.AppContainer
 import org.iseroff.flowssh.ui.hosts.HostsScreen
 import org.iseroff.flowssh.ui.hosts.HostsViewModel
 import org.iseroff.flowssh.ui.settings.AboutSettingsScreen
+import org.iseroff.flowssh.ui.settings.AboutUpdateViewModel
 import org.iseroff.flowssh.ui.settings.AppearanceSettingsScreen
 import org.iseroff.flowssh.ui.settings.DataSettingsScreen
 import org.iseroff.flowssh.ui.settings.DataSettingsViewModel
+import org.iseroff.flowssh.ui.settings.DiagnosticsSettingsScreen
 import org.iseroff.flowssh.ui.settings.LegalDocumentScreen
 import org.iseroff.flowssh.ui.settings.LegalDocumentType
 import org.iseroff.flowssh.ui.settings.SettingsHomeScreen
@@ -46,6 +48,7 @@ private object Routes {
     const val SETTINGS_APPEARANCE = "settings/appearance"
     const val SETTINGS_TERMINAL = "settings/terminal"
     const val SETTINGS_DATA = "settings/data"
+    const val SETTINGS_DIAGNOSTICS = "settings/diagnostics"
     const val SETTINGS_ABOUT = "settings/about"
     const val SETTINGS_ABOUT_DOCUMENT = "settings/about/document/{docType}"
     fun aboutDocument(docType: LegalDocumentType) = "settings/about/document/${docType.routeArg}"
@@ -141,6 +144,7 @@ fun FlowSshNavGraph(appContainer: AppContainer) {
                     onOpenAppearance = { navController.navigate(Routes.SETTINGS_APPEARANCE) },
                     onOpenTerminal = { navController.navigate(Routes.SETTINGS_TERMINAL) },
                     onOpenData = { navController.navigate(Routes.SETTINGS_DATA) },
+                    onOpenDiagnostics = { navController.navigate(Routes.SETTINGS_DIAGNOSTICS) },
                     onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) }
                 )
             }
@@ -175,8 +179,22 @@ fun FlowSshNavGraph(appContainer: AppContainer) {
                 )
             }
 
+            composable(Routes.SETTINGS_DIAGNOSTICS) {
+                DiagnosticsSettingsScreen(
+                    settings = settings,
+                    settingsRepository = appContainer.settingsRepository,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
             composable(Routes.SETTINGS_ABOUT) {
+                val updateViewModel: AboutUpdateViewModel = viewModel(
+                    factory = AboutUpdateViewModel.Factory(
+                        appUpdateManager = appContainer.appUpdateManager
+                    )
+                )
                 AboutSettingsScreen(
+                    updateViewModel = updateViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenDocument = { docType ->
                         navController.navigate(Routes.aboutDocument(docType))

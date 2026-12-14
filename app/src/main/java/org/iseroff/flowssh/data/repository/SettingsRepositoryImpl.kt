@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.iseroff.flowssh.domain.model.AppAccentColor
+import org.iseroff.flowssh.domain.model.AppLogLevel
 import org.iseroff.flowssh.domain.model.AppSettings
 import org.iseroff.flowssh.domain.model.MotionStyle
 import org.iseroff.flowssh.domain.model.TerminalTheme
@@ -60,6 +61,16 @@ class SettingsRepositoryImpl(
         _settings.update { it.copy(defaultTerminalFontSizeSp = clamped) }
     }
 
+    override fun setLoggingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOGGING_ENABLED, enabled).apply()
+        _settings.update { it.copy(loggingEnabled = enabled) }
+    }
+
+    override fun setLogLevel(level: AppLogLevel) {
+        prefs.edit().putString(KEY_LOG_LEVEL, level.name).apply()
+        _settings.update { it.copy(logLevel = level) }
+    }
+
     override fun resetDefaults() {
         prefs.edit().clear().apply()
         _settings.value = AppSettings()
@@ -77,7 +88,9 @@ class SettingsRepositoryImpl(
             defaultTerminalFontSizeSp = prefs.getInt(
                 KEY_TERMINAL_FONT_SIZE,
                 defaults.defaultTerminalFontSizeSp
-            ).coerceIn(AppSettings.MIN_FONT_SIZE_SP, AppSettings.MAX_FONT_SIZE_SP)
+            ).coerceIn(AppSettings.MIN_FONT_SIZE_SP, AppSettings.MAX_FONT_SIZE_SP),
+            loggingEnabled = prefs.getBoolean(KEY_LOGGING_ENABLED, defaults.loggingEnabled),
+            logLevel = parseEnum(prefs.getString(KEY_LOG_LEVEL, null), defaults.logLevel)
         )
     }
 
@@ -95,5 +108,7 @@ class SettingsRepositoryImpl(
         private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         private const val KEY_TERMINAL_THEME = "terminal_theme"
         private const val KEY_TERMINAL_FONT_SIZE = "terminal_font_size"
+        private const val KEY_LOGGING_ENABLED = "logging_enabled"
+        private const val KEY_LOG_LEVEL = "log_level"
     }
 }

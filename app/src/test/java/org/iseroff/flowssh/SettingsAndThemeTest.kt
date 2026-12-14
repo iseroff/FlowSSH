@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import org.iseroff.flowssh.data.repository.SettingsRepositoryImpl
 import org.iseroff.flowssh.domain.model.AppAccentColor
+import org.iseroff.flowssh.domain.model.AppLogLevel
 import org.iseroff.flowssh.domain.model.AppSettings
 import org.iseroff.flowssh.domain.model.MotionStyle
 import org.iseroff.flowssh.domain.model.TerminalTheme
@@ -34,6 +35,8 @@ class SettingsAndThemeTest {
         repo.setHapticsEnabled(false)
         repo.setTerminalTheme(TerminalTheme.NORD)
         repo.setDefaultTerminalFontSizeSp(40) // should clamp to 22
+        repo.setLoggingEnabled(true)
+        repo.setLogLevel(AppLogLevel.DEBUG)
 
         val updated = repo.settings.value
         assertEquals(ThemeMode.DARK, updated.themeMode)
@@ -43,6 +46,8 @@ class SettingsAndThemeTest {
         assertFalse(updated.hapticsEnabled)
         assertEquals(TerminalTheme.NORD, updated.terminalTheme)
         assertEquals(AppSettings.MAX_FONT_SIZE_SP, updated.defaultTerminalFontSizeSp)
+        assertTrue(updated.loggingEnabled)
+        assertEquals(AppLogLevel.DEBUG, updated.logLevel)
 
         // New instance reads persisted state from SharedPreferences
         val reloaded = SettingsRepositoryImpl(prefs)

@@ -29,17 +29,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -48,7 +57,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.iseroff.flowssh.BuildConfig
+import org.iseroff.flowssh.data.updater.UpdateCheckResult
+import org.iseroff.flowssh.data.updater.UpdateDownloadState
 import org.iseroff.flowssh.domain.model.AppAccentColor
 import org.iseroff.flowssh.domain.model.AppSettings
 import org.iseroff.flowssh.domain.model.MotionStyle
@@ -975,14 +988,25 @@ private fun ExpressiveActionRowCard(
 
 @Composable
 fun AboutSettingsScreen(
+    updateViewModel: AboutUpdateViewModel,
     onNavigateBack: () -> Unit,
     onOpenDocument: (LegalDocumentType) -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
+    val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var releaseNotesExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(updateViewModel) {
+        updateViewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     ExpressiveSubScreenScaffold(
         title = "О приложении",
-        onNavigateBack = onNavigateBack
+        onNavigateBack = onNavigateBack,
+        snackbarHostState = snackbarHostState
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -1055,6 +1079,23 @@ fun AboutSettingsScreen(
                 }
             }
 
+            item(key = "sec_updater") {
+                Spacer(modifier = Modifier.height(10.dp))
+                ExpressiveSectionLabel(text = "Обновление приложения")
+            }
+
+            item(key = "updater_card") {
+                AppUpdaterCard(
+                    uiState = updateUiState,
+                    releaseNotesExpanded = releaseNotesExpanded,
+                    onToggleReleaseNotes = { releaseNotesExpanded = !releaseNotesExpanded },
+                    onCheckUpdates = updateViewModel::checkForUpdates,
+                    onDownloadAndInstall = updateViewModel::startDownloadAndInstall,
+                    onInstallApk = updateViewModel::launchInstaller,
+                    onOpenGithub = { url -> runCatching { uriHandler.openUri(url) } }
+                )
+            }
+
             item(key = "sec_links") {
                 Spacer(modifier = Modifier.height(10.dp))
                 ExpressiveSectionLabel(text = "Автор, код и лицензии")
@@ -1122,5 +1163,302 @@ fun AboutSettingsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun AppUpdaterCard(
+    uiState: AboutUpdateUiState,
+    releaseNotesExpanded: Boolean,
+    onToggleReleaseNotes: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadAndInstall: (org.iseroff.flowssh.data.updater.ReleaseInfo) -> Unit,
+    onInstallApk: (java.io.File) -> Unit,
+    onOpenGithub: (String) -> Unit
+) {
+    ExpressiveGroupedCard(index = 0, count = 1) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Проверка обновлений",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Текущая сборка: v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            FilledTonalButton(
+                onClick = onCheckUpdates,
+                enabled = !uiState.isChecking && uiState.downloadState !is UpdateDownloadState.Downloading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (uiState.isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Поиск обновлений...")
+                } else {
+                    Text("Проверить обновления")
+                }
+            }
+
+            when (val result = uiState.checkResult) {
+                is UpdateCheckResult.UpToDate -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Установлена актуальная версия",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                is UpdateCheckResult.Error -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = result.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val release = result.release
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Доступна версия ${release.tagName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (release.apkSizeBytes > 0L) {
+                                    Text(
+                                        text = formatUpdateSize(release.apkSizeBytes),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (release.releaseNotes.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onToggleReleaseNotes)
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Список изменений",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Icon(
+                                        imageVector = if (releaseNotesExpanded) {
+                                            Icons.Rounded.ExpandLess
+                                        } else {
+                                            Icons.Rounded.ExpandMore
+                                        },
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = releaseNotesExpanded) {
+                                    Text(
+                                        text = release.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            when (val dl = uiState.downloadState) {
+                                is UpdateDownloadState.Downloading -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (dl.totalBytes > 0L) {
+                                            LinearProgressIndicator(
+                                                progress = { (dl.progressPercent / 100f).coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                text = "Загрузка: ${dl.progressPercent}% (${formatUpdateSize(dl.downloadedBytes)} / ${formatUpdateSize(dl.totalBytes)})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                            Text(
+                                                text = "Загрузка: ${formatUpdateSize(dl.downloadedBytes)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                is UpdateDownloadState.Error -> {
+                                    Text(
+                                        text = dl.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+
+                                else -> Unit
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                when (val dl = uiState.downloadState) {
+                                    is UpdateDownloadState.ReadyToInstall -> {
+                                        Button(
+                                            onClick = { onInstallApk(dl.apkFile) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SystemUpdate,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Установить")
+                                        }
+                                    }
+
+                                    is UpdateDownloadState.Downloading -> {
+                                        FilledTonalButton(
+                                            onClick = {},
+                                            enabled = false,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Загрузка... ${dl.progressPercent}%")
+                                        }
+                                    }
+
+                                    else -> {
+                                        if (release.apkDownloadUrl != null) {
+                                            Button(
+                                                onClick = { onDownloadAndInstall(release) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Скачать и установить")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onOpenGithub(release.htmlUrl) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Открыть на GitHub")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                null -> Unit
+            }
+        }
+    }
+}
+
+private fun formatUpdateSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 Б"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) {
+        String.format("%.1f МБ", mb)
+    } else {
+        "${(bytes / 1024L).coerceAtLeast(1L)} КБ"
     }
 }

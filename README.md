@@ -1,6 +1,6 @@
 # FlowSSH
 
-![Version](https://img.shields.io/badge/version-0.3.0-blue)
+![Version](https://img.shields.io/badge/version-0.3.1-blue)
 ![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-purple)
 ![License](https://img.shields.io/badge/license-GPLv3-orange)
@@ -14,7 +14,7 @@
 ## Установка
 
 Скачайте актуальный подписанный APK со страницы [Releases](https://github.com/iseroff/FlowSSH/releases/latest):
-- **[FlowSSH-v0.3.0.apk](https://github.com/iseroff/FlowSSH/releases/download/v0.3.0/FlowSSH-v0.3.0.apk)** (Android 8.0+ / API 26+)
+- **[FlowSSH-v0.3.1.apk](https://github.com/iseroff/FlowSSH/releases/download/v0.3.1/FlowSSH-v0.3.1.apk)** (Android 8.0+ / API 26+)
 
 ---
 
@@ -88,6 +88,7 @@
 - [x] **v0.1.2** — Настройка R8/ProGuard-правил и стабилизация подписанной release-сборки.
 - [x] **v0.2.0** — История команд в терминале, импорт/экспорт профилей (JSON + AES-GCM), мониторинг контейнеров Docker/Podman и сервисов `systemd`, классификация SSH-ошибок.
 - [x] **v0.3.0** — Оболочка настроек, темы оформления (AMOLED, Monet, акценты), палитры терминала с живым превью, Material 3 Expressive (пружинная физика, типографика, сворачиваемый хедер) и раздел «О приложении».
+- [x] **v0.3.1** — Открытие клавиатуры по короткому тапу в области вывода PTY-терминала (без нарушения скролла и выделения текста) и выразительное Expressive-меню действий на карточках серверов.
 - [ ] **Будущие релизы:**
     - Адаптивность под планшеты и большие экраны (двухпанельный режим `ListDetailPaneScaffold`, поддержка аппаратной клавиатуры и DeX).
     - SSH-туннелирование (`-L`, `-R`, SOCKS5 `-D`) с поддержанием соединения в фоне через `ForegroundService`.

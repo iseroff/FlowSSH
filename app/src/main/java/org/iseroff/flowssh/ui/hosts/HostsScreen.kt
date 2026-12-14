@@ -1,6 +1,9 @@
 package org.iseroff.flowssh.ui.hosts
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -33,12 +36,11 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -72,22 +74,35 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.iseroff.flowssh.domain.model.AuthType
 import org.iseroff.flowssh.domain.model.HostProfile
 import org.iseroff.flowssh.domain.model.HostReachability
 import org.iseroff.flowssh.ui.theme.LocalAppMotion
+import org.iseroff.flowssh.ui.theme.LocalHapticsEnabled
 import org.iseroff.flowssh.ui.theme.StatusOffline
 import org.iseroff.flowssh.ui.theme.StatusOnline
 import org.iseroff.flowssh.ui.theme.TerminalFontFamily
@@ -524,6 +539,8 @@ private fun HostCard(
 ) {
     val profile: HostProfile = item.profile
     var menuExpanded by remember { mutableStateOf(false) }
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val haptic = LocalHapticFeedback.current
 
     ElevatedCard(
         onClick = onClick,
@@ -601,42 +618,31 @@ private fun HostCard(
                 }
 
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    IconButton(
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            menuExpanded = true
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Действия с сервером"
                         )
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Редактировать") },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            onClick = {
+                    if (menuExpanded) {
+                        ExpressiveHostActionMenu(
+                            onDismiss = { menuExpanded = false },
+                            onEdit = {
                                 menuExpanded = false
                                 onEdit()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Проверить TCP-порт") },
-                            leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                            onClick = {
+                            },
+                            onCheckReachability = {
                                 menuExpanded = false
                                 onCheckReachability()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error
-                                )
                             },
-                            onClick = {
+                            onDelete = {
                                 menuExpanded = false
                                 onDelete()
                             }
@@ -679,6 +685,184 @@ private fun HostCard(
 
                 ReachabilityBadge(reachability = item.reachability)
             }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveHostActionMenu(
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onCheckReachability: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val density = LocalDensity.current
+    val motion = LocalAppMotion.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val haptic = LocalHapticFeedback.current
+
+    var visible by remember { mutableStateOf(false) }
+    var openedAbove by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        visible = true
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.84f,
+        animationSpec = motion.spatialSpring,
+        label = "host_menu_scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = motion.effectsSpring,
+        label = "host_menu_alpha"
+    )
+    val flyOffsetDp by animateDpAsState(
+        targetValue = if (visible) 0.dp else if (openedAbove) 10.dp else (-10).dp,
+        animationSpec = motion.spatialDpSpring,
+        label = "host_menu_offset"
+    )
+    val flyOffsetPx = with(density) { flyOffsetDp.toPx() }
+
+    val marginPx = with(density) { 12.dp.roundToPx() }
+    val gapPx = with(density) { 4.dp.roundToPx() }
+    val positionProvider = remember(marginPx, gapPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+                val x = (anchorBounds.right - popupContentSize.width).coerceIn(marginPx, maxX)
+
+                val fitsBelow = anchorBounds.bottom + gapPx + popupContentSize.height <= windowSize.height - marginPx
+                val y = if (fitsBelow) {
+                    openedAbove = false
+                    anchorBounds.bottom + gapPx
+                } else {
+                    openedAbove = true
+                    (anchorBounds.top - popupContentSize.height - gapPx).coerceAtLeast(marginPx)
+                }
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Box(modifier = Modifier.padding(8.dp)) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                ),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .width(232.dp)
+                    .graphicsLayer {
+                        this.alpha = alpha
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = flyOffsetPx
+                        transformOrigin = TransformOrigin(0.92f, if (openedAbove) 1f else 0f)
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ExpressiveMenuActionRow(
+                        label = "Редактировать",
+                        icon = Icons.Rounded.Edit,
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onEdit()
+                        }
+                    )
+
+                    ExpressiveMenuActionRow(
+                        label = "Проверить TCP-порт",
+                        icon = Icons.Rounded.NetworkCheck,
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onCheckReachability()
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    ExpressiveMenuActionRow(
+                        label = "Удалить",
+                        icon = Icons.Rounded.Delete,
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        iconTint = MaterialTheme.colorScheme.onErrorContainer,
+                        onClick = {
+                            if (hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveMenuActionRow(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
